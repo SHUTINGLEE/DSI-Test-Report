@@ -427,7 +427,18 @@ const initialPullout = [199,202,202,203,199,202,201,200,204,200];
 let blockRowsMap = {};
 
 function createDefaultRowsForBlock(blockIndex) {
-  const startIdx = blockIndex * 10;
+  // Every newly created sample block starts with the exact same row structure
+  // as the first block. Only the sample measurements remain independent.
+  if (blockIndex > 0) {
+    return createDefaultRowsForBlock(0).map(row => ({
+      ...row,
+      uid: String(row.uid || '').replace(/^b0-/, `b${blockIndex}-`),
+      values: new Array(10).fill(''),
+      mergedSpec: false
+    }));
+  }
+
+  const startIdx = 0;
   const rows = [];
   const baseDefs = [
     { id: 'thread', en: 'Thread Diameter', zh: '螺纹直径', nom: '15.4', min: '15.2', max: '15.6', mergedSpec: false, src: initialThread },
