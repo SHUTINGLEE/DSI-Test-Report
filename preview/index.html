@@ -615,9 +615,12 @@ function updateSampleValue(blockIndex, rowIndex, colIndex, inputEl) {
 
 function clearAllMeasurements() {
   if (!confirm('確定要清空整份報告的測量數值，以及所有技术要求、公称值、最小值和最大值嗎？此動作不會清除報告抬頭及其他固定資料。')) return;
-  const blocks = Math.ceil(sampleCount / 10);
-  for (let b = 0; b < blocks; b++) {
-    ensureBlockRows(b).forEach(row => {
+
+  // Clear every block already stored, including blocks beyond the current sample count.
+  const blockCount = Math.max(Math.ceil(sampleCount / 10), ...Object.keys(blockRowsMap).map(k => Number(k) + 1), 0);
+  for (let b = 0; b < blockCount; b++) {
+    const rows = blockRowsMap[b] || ensureBlockRows(b);
+    rows.forEach(row => {
       row.values = new Array(10).fill('');
       row.en = '';
       row.zh = '';
@@ -626,6 +629,7 @@ function clearAllMeasurements() {
       row.max = '';
     });
   }
+
   renderMeasurements();
 }
 
@@ -691,7 +695,7 @@ function renderMeasurements() {
       tr += `<td class="text-left"><input type="text" class="req-name-input" value="${escapeAttr(getReqLabel(row))}" onchange="updateRowName(${b}, ${rIdx}, this.value)"></td>`;
 
       if (row.mergedSpec) {
-        tr += `<td colspan="3" class="text-center"><input type="text" class="spec-blue-input" value="${escapeAttr(row.nom || '190kN')}" onchange="updateRowSpec(${b}, ${rIdx}, 'nom', this.value)"></td>`;
+        tr += `<td colspan="3" class="text-center"><input type="text" class="spec-blue-input" value="${escapeAttr(row.nom)}" onchange="updateRowSpec(${b}, ${rIdx}, 'nom', this.value)"></td>`;
       } else {
         tr += `<td class="text-center"><input type="text" class="spec-blue-input" value="${escapeAttr(row.nom)}" onchange="updateRowSpec(${b}, ${rIdx}, 'nom', this.value)"></td>`;
         tr += `<td class="text-center"><input type="text" class="spec-blue-input" value="${escapeAttr(row.min)}" onchange="updateRowSpec(${b}, ${rIdx}, 'min', this.value)"></td>`;
