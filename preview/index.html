@@ -505,27 +505,62 @@ function ensureBlockRows(blockIndex) {
   return blockRowsMap[blockIndex];
 }
 
-function addRowInBlock(blockIndex) {
-  // A custom test row is a shared template row: create its definition in every sample block.
+function createSharedCustomRow(sharedId, activeCount, number) {
+  return {
+    uid: sharedId,
+    en: `Custom Test ${number}`,
+    zh: `自定测试项目 ${number}`,
+    nom: '',
+    min: '',
+    max: '',
+    mergedSpec: false,
+    values: new Array(activeCount).fill('')
+  };
+}
+
+function addSharedRowAtPosition(anchorRowIndex, insertAfter) {
+  const templateRows = ensureBlockRows(0);
+  const anchor = templateRows[anchorRowIndex];
+  if (!anchor) return;
+
   const sharedId = `shared-custom-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const blockCount = Math.ceil(sampleCount / 10);
+  const number = templateRows.filter(r => String(r.uid || '').startsWith('shared-custom-')).length + 1;
+  const standardMatch = String(anchor.uid || '').match(/^b\d+-(thread|length|width|brinell|pullout)-/);
+  const standardKey = standardMatch && standardMatch[1];
+
   for (let b = 0; b < blockCount; b++) {
     const rows = ensureBlockRows(b);
     const startIdx = b * 10;
     const activeCount = Math.max(0, Math.min(10, sampleCount - startIdx));
-    const n = rows.filter(r => String(r.uid || '').startsWith('shared-custom-')).length + 1;
-    rows.push({
-      uid: sharedId,
-      en: `Custom Test ${n}`,
-      zh: `自定测试项目 ${n}`,
-      nom: '',
-      min: '',
-      max: '',
-      mergedSpec: false,
-      values: new Array(activeCount).fill('')
-    });
+    let anchorIndex = -1;
+
+    if (String(anchor.uid || '').startsWith('shared-custom-')) {
+      anchorIndex = rows.findIndex(r => r.uid === anchor.uid);
+    } else if (standardKey) {
+      anchorIndex = rows.findIndex(r => {
+        const match = String(r.uid || '').match(/^b\d+-(thread|length|width|brinell|pullout)-/);
+        return match && match[1] === standardKey;
+      });
+    } else {
+      anchorIndex = rows.findIndex(r => r.uid === anchor.uid);
+    }
+
+    const insertIndex = anchorIndex >= 0 ? anchorIndex + (insertAfter ? 1 : 0) : rows.length;
+    rows.splice(insertIndex, 0, createSharedCustomRow(sharedId, activeCount, number));
   }
   renderMeasurements();
+}
+
+function addRowInBlock(blockIndex) {
+  // The first sample block is the only template for adding shared inspection rows.
+  if (blockIndex !== 0) return;
+  addSharedRowAtPosition(ensureBlockRows(0).length - 1, true);
+}
+
+function insertSharedRowAfter(blockIndex, rowIndex) {
+  if (blockIndex !== 0) return;
+  addSharedRowAtPosition(rowIndex, true);
 }
 
 function deleteRowInBlock(blockIndex, rowIndex) {
@@ -690,8 +725,8 @@ function renderMeasurements() {
     const bar = document.createElement('div');
     bar.className = 'block-header-bar';
     bar.innerHTML = `
-      <span>Samples ${startIdx + 1} – ${endIdx}</span>
-      <button type="button" class="btn-add-sm" onclick="addRowInBlock(${b})">＋ 在此區段新增列</button>
+      <span>Samples ${startIdx + 1} – ${endIdx}${b === 0 ? '（範本區塊）' : ''}</span>
+      ${b === 0 ? '<button type="button" class="btn-add-sm" onclick="addRowInBlock(0)">＋ 在最後新增列</button>' : ''}
     `;
     wrapper.appendChild(bar);
 
@@ -745,6 +780,7 @@ function renderMeasurements() {
       }
 
       tr += `<td class="row-action-col text-center">
+               ${b === 0 ? `<button type="button" class="btn-add-sm" style="margin-right:2px;" onclick="insertSharedRowAfter(0, ${rIdx})" title="在此技术要求下方新增一列">＋</button>` : ''}
                <button type="button" class="btn-danger-sm" onclick="deleteRowInBlock(${b}, ${rIdx})" title="刪除此區段的這一列">✕</button>
              </td>`;
       tr += '</tr>';
