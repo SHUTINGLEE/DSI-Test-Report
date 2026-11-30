@@ -564,14 +564,16 @@ function insertSharedRowAfter(blockIndex, rowIndex) {
 }
 
 function deleteRowInBlock(blockIndex, rowIndex) {
-  const rows = ensureBlockRows(blockIndex);
+  // Detach this block's row list before deletion so it can never mutate
+  // another block if an imported/legacy state happens to share the array.
+  const rows = ensureBlockRows(blockIndex).slice();
   if (!rows[rowIndex]) return;
   if (rows.length <= 1) {
     alert('此區段至少需要保留一列技术要求。');
     return;
   }
 
-  // Deletion is local to the selected sample block, even for shared custom rows.
+  blockRowsMap[blockIndex] = rows;
   rows.splice(rowIndex, 1);
   renderMeasurements();
 }
