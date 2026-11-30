@@ -547,7 +547,21 @@ function updateRowName(blockIndex, rowIndex, val) {
 function updateRowSpec(blockIndex, rowIndex, field, val) {
   const row = ensureBlockRows(blockIndex)[rowIndex];
   if (!row) return;
-  row[field] = val;
+
+  // Keep standard specification values identical across every 10-sample block.
+  // Sample measurement values remain independent for each sample.
+  const match = String(row.uid || '').match(/^b\\d+-(thread|length|width|brinell|pullout)-/);
+  if (match) {
+    const specKey = match[1];
+    Object.keys(blockRowsMap).forEach(key => {
+      (blockRowsMap[key] || []).forEach(otherRow => {
+        const otherMatch = String(otherRow.uid || '').match(/^b\\d+-(thread|length|width|brinell|pullout)-/);
+        if (otherMatch && otherMatch[1] === specKey) otherRow[field] = val;
+      });
+    });
+  } else {
+    row[field] = val;
+  }
   renderMeasurements();
 }
 
