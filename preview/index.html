@@ -980,7 +980,7 @@ function applyState(state) {
     const getRowKey = row => {
       const uid = String(row.uid || '');
       if (uid.startsWith('shared-custom-')) return uid;
-      const match = uid.match(/^b\\d+-(thread|length|width|brinell|pullout)-/);
+      const match = uid.match(/^b\d+-(thread|length|width|brinell|pullout)-/);
       return match ? `standard-${match[1]}` : uid;
     };
 
