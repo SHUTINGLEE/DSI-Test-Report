@@ -931,6 +931,7 @@ function collectState() {
     },
     sampleCount,
     blockRowsMap,
+    rowLayoutVersion: 2,
     dict
   };
 }
@@ -969,6 +970,48 @@ function applyState(state) {
   if (state.blockRowsMap && typeof state.blockRowsMap === 'object') {
     blockRowsMap = state.blockRowsMap;
   }
+
+  // One-time migration for older JSON reports: fill missing rows from the
+  // first block so every block starts with the same row structure. Once
+  // exported with rowLayoutVersion 2, later independent deletions are kept.
+  if ((Number(state.rowLayoutVersion) || 0) < 2) {
+    const templateRows = ensureBlockRows(0);
+    const blockCount = Math.ceil(sampleCount / 10);
+    const getRowKey = row => {
+      const uid = String(row.uid || '');
+      if (uid.startsWith('shared-custom-')) return uid;
+      const match = uid.match(/^b\\d+-(thread|length|width|brinell|pullout)-/);
+      return match ? `standard-${match[1]}` : uid;
+    };
+
+    for (let b = 1; b < blockCount; b++) {
+      const rows = ensureBlockRows(b);
+      const existingKeys = new Set(rows.map(getRowKey));
+      templateRows.forEach((templateRow, index) => {
+        const key = getRowKey(templateRow);
+        if (existingKeys.has(key)) return;
+
+        const copy = {
+          ...templateRow,
+          uid: String(templateRow.uid || '').replace(/^b0-/, `b${b}-`),
+          values: new Array(10).fill(''),
+          mergedSpec: false
+        };
+        let insertAt = rows.length;
+        for (let p = index - 1; p >= 0; p--) {
+          const previousKey = getRowKey(templateRows[p]);
+          const previousIndex = rows.findIndex(r => getRowKey(r) === previousKey);
+          if (previousIndex >= 0) {
+            insertAt = previousIndex + 1;
+            break;
+          }
+        }
+        rows.splice(insertAt, 0, copy);
+        existingKeys.add(key);
+      });
+    }
+  }
+
   if (state.dict) {
     dict = state.dict;
     if (!dict.other) dict.other = { en: "Other", zh: "其他" };
