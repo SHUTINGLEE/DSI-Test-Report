@@ -565,22 +565,14 @@ function insertSharedRowAfter(blockIndex, rowIndex) {
 
 function deleteRowInBlock(blockIndex, rowIndex) {
   const rows = ensureBlockRows(blockIndex);
-  const row = rows[rowIndex];
-  if (!row) return;
+  if (!rows[rowIndex]) return;
   if (rows.length <= 1) {
     alert('此區段至少需要保留一列技术要求。');
     return;
   }
 
-  const uid = String(row.uid || '');
-  if (uid.startsWith('shared-custom-')) {
-    // Delete the same shared custom row from every sample block.
-    Object.keys(blockRowsMap).forEach(blockKey => {
-      blockRowsMap[blockKey] = (blockRowsMap[blockKey] || []).filter(r => r.uid !== uid);
-    });
-  } else {
-    rows.splice(rowIndex, 1);
-  }
+  // Deletion is local to the selected sample block, even for shared custom rows.
+  rows.splice(rowIndex, 1);
   renderMeasurements();
 }
 
