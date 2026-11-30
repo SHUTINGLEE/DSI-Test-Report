@@ -506,30 +506,46 @@ function ensureBlockRows(blockIndex) {
 }
 
 function addRowInBlock(blockIndex) {
-  const rows = ensureBlockRows(blockIndex);
-  const startIdx = blockIndex * 10;
-  const activeCount = Math.max(0, Math.min(10, sampleCount - startIdx));
-  const n = rows.length + 1;
-  rows.push({
-    uid: `b${blockIndex}-custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    en: `Custom Test ${n}`,
-    zh: `自定测试项目 ${n}`,
-    nom: '',
-    min: '',
-    max: '',
-    mergedSpec: false,
-    values: new Array(activeCount).fill('')
-  });
+  // A custom test row is a shared template row: create its definition in every sample block.
+  const sharedId = `shared-custom-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const blockCount = Math.ceil(sampleCount / 10);
+  for (let b = 0; b < blockCount; b++) {
+    const rows = ensureBlockRows(b);
+    const startIdx = b * 10;
+    const activeCount = Math.max(0, Math.min(10, sampleCount - startIdx));
+    const n = rows.filter(r => String(r.uid || '').startsWith('shared-custom-')).length + 1;
+    rows.push({
+      uid: sharedId,
+      en: `Custom Test ${n}`,
+      zh: `自定测试项目 ${n}`,
+      nom: '',
+      min: '',
+      max: '',
+      mergedSpec: false,
+      values: new Array(activeCount).fill('')
+    });
+  }
   renderMeasurements();
 }
 
 function deleteRowInBlock(blockIndex, rowIndex) {
   const rows = ensureBlockRows(blockIndex);
+  const row = rows[rowIndex];
+  if (!row) return;
   if (rows.length <= 1) {
     alert('此區段至少需要保留一列技术要求。');
     return;
   }
-  rows.splice(rowIndex, 1);
+
+  const uid = String(row.uid || '');
+  if (uid.startsWith('shared-custom-')) {
+    // Delete the same shared custom row from every sample block.
+    Object.keys(blockRowsMap).forEach(blockKey => {
+      blockRowsMap[blockKey] = (blockRowsMap[blockKey] || []).filter(r => r.uid !== uid);
+    });
+  } else {
+    rows.splice(rowIndex, 1);
+  }
   renderMeasurements();
 }
 
@@ -554,6 +570,15 @@ function updateRowName(blockIndex, rowIndex, val) {
         }
       });
     });
+  } else if (String(row.uid || '').startsWith('shared-custom-')) {
+    Object.keys(blockRowsMap).forEach(blockKey => {
+      (blockRowsMap[blockKey] || []).forEach(otherRow => {
+        if (otherRow.uid === row.uid) {
+          if (currentLang === 'zh') otherRow.zh = val;
+          else otherRow.en = val;
+        }
+      });
+    });
   } else {
     if (currentLang === 'zh') row.zh = val;
     else row.en = val;
@@ -572,6 +597,12 @@ function updateRowSpec(blockIndex, rowIndex, field, val) {
       (blockRowsMap[blockKey] || []).forEach(otherRow => {
         const otherMatch = String(otherRow.uid || '').match(/^b\d+-(thread|length|width|brinell|pullout)-/);
         if (otherMatch && otherMatch[1] === key) otherRow[field] = val;
+      });
+    });
+  } else if (String(row.uid || '').startsWith('shared-custom-')) {
+    Object.keys(blockRowsMap).forEach(blockKey => {
+      (blockRowsMap[blockKey] || []).forEach(otherRow => {
+        if (otherRow.uid === row.uid) otherRow[field] = val;
       });
     });
   } else {
