@@ -531,10 +531,10 @@ function addSharedRowAtPosition(anchorRowIndex, insertAfter) {
   const standardMatch = String(anchor.uid || '').match(/^b\d+-(thread|length|width|brinell|pullout)-/);
   const standardKey = standardMatch && standardMatch[1];
 
+  // First pass: insert beside the matching anchor in every block.
   for (let b = 0; b < blockCount; b++) {
     const rows = ensureBlockRows(b);
-    const startIdx = b * 10;
-    const activeCount = Math.max(0, Math.min(10, sampleCount - startIdx));
+    const activeCount = Math.max(0, Math.min(10, sampleCount - b * 10));
     let anchorIndex = -1;
 
     if (String(anchor.uid || '').startsWith('shared-custom-')) {
@@ -548,12 +548,51 @@ function addSharedRowAtPosition(anchorRowIndex, insertAfter) {
       anchorIndex = rows.findIndex(r => r.uid === anchor.uid);
     }
 
+    if (rows.some(r => r.uid === sharedId)) continue;
     const insertIndex = anchorIndex >= 0 ? anchorIndex + (insertAfter ? 1 : 0) : rows.length;
     rows.splice(insertIndex, 0, createSharedCustomRow(sharedId, activeCount, number));
   }
+
+  // Second pass: verify every block has exactly one copy of the new row.
+  // Legacy blocks with a different row layout are anchored to the closest
+  // preceding row that can be matched; if none exists, append the row.
+  for (let b = 0; b < blockCount; b++) {
+    const rows = ensureBlockRows(b);
+    if (rows.some(r => r.uid === sharedId)) continue;
+
+    let insertIndex = -1;
+    for (let i = anchorRowIndex; i >= 0; i--) {
+      const templateRow = templateRows[i];
+      if (!templateRow) continue;
+      let matchIndex = -1;
+
+      if (String(templateRow.uid || '').startsWith('shared-custom-')) {
+        matchIndex = rows.findIndex(r => r.uid === templateRow.uid);
+      } else {
+        const m = String(templateRow.uid || '').match(/^b\d+-(thread|length|width|brinell|pullout)-/);
+        if (m) {
+          matchIndex = rows.findIndex(r => {
+            const other = String(r.uid || '').match(/^b\d+-(thread|length|width|brinell|pullout)-/);
+            return other && other[1] === m[1];
+          });
+        } else {
+          matchIndex = rows.findIndex(r => r.uid === templateRow.uid);
+        }
+      }
+
+      if (matchIndex >= 0) {
+        insertIndex = matchIndex + (i === anchorRowIndex && insertAfter ? 1 : 0);
+        break;
+      }
+    }
+
+    const activeCount = Math.max(0, Math.min(10, sampleCount - b * 10));
+    rows.splice(insertIndex >= 0 ? insertIndex : rows.length, 0,
+      createSharedCustomRow(sharedId, activeCount, number));
+  }
+
   renderMeasurements();
 }
-
 function addRowInBlock(blockIndex) {
   // The first sample block is the only template for adding shared inspection rows.
   if (blockIndex !== 0) return;
