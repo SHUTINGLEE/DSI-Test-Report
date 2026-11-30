@@ -540,14 +540,14 @@ function getReqLabel(row) {
 function updateRowName(blockIndex, rowIndex, val) {
   const row = ensureBlockRows(blockIndex)[rowIndex];
   if (!row) return;
-  const match = String(row.uid || '').match(/^b\\d+-(thread|length|width|brinell|pullout)-/);
+  const match = String(row.uid || '').match(/^b\d+-(thread|length|width|brinell|pullout)-/);
   const key = match && match[1];
 
   // The first 10-sample block is the specification template for this report.
   if (key) {
     Object.keys(blockRowsMap).forEach(blockKey => {
       (blockRowsMap[blockKey] || []).forEach(otherRow => {
-        const otherMatch = String(otherRow.uid || '').match(/^b\\d+-(thread|length|width|brinell|pullout)-/);
+        const otherMatch = String(otherRow.uid || '').match(/^b\d+-(thread|length|width|brinell|pullout)-/);
         if (otherMatch && otherMatch[1] === key) {
           if (currentLang === 'zh') otherRow.zh = val;
           else otherRow.en = val;
@@ -563,14 +563,14 @@ function updateRowName(blockIndex, rowIndex, val) {
 function updateRowSpec(blockIndex, rowIndex, field, val) {
   const row = ensureBlockRows(blockIndex)[rowIndex];
   if (!row) return;
-  const match = String(row.uid || '').match(/^b\\d+-(thread|length|width|brinell|pullout)-/);
+  const match = String(row.uid || '').match(/^b\d+-(thread|length|width|brinell|pullout)-/);
   const key = match && match[1];
 
   // Specification fields follow the same product-specific template across blocks.
   if (key) {
     Object.keys(blockRowsMap).forEach(blockKey => {
       (blockRowsMap[blockKey] || []).forEach(otherRow => {
-        const otherMatch = String(otherRow.uid || '').match(/^b\\d+-(thread|length|width|brinell|pullout)-/);
+        const otherMatch = String(otherRow.uid || '').match(/^b\d+-(thread|length|width|brinell|pullout)-/);
         if (otherMatch && otherMatch[1] === key) otherRow[field] = val;
       });
     });
