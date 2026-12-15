@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Quality Control Certificate (QC - CA-102)</title>
+<title>質量控制證書</title>
 <style>
   :root {
     --primary: #1a365d;
@@ -211,7 +211,7 @@
       <td colspan="2" class="text-left">
         <div style="margin-bottom:4px;"><span class="bold" data-i18n="orderNo">Order No.:</span> <input type="text" id="field-orderNo" value="BE263485" class="inline-input"></div>
         <div style="margin-bottom:4px;"><span class="bold" data-i18n="project">Project :</span> <input type="text" id="field-project" value="" class="inline-input"></div>
-        <div><span class="bold" data-i18n="orderQty">Order quantity :</span> <input type="text" id="field-orderQty" value="21,000" class="inline-num"> <span data-i18n="pcs">Pcs.</span></div>
+        <div><span class="bold" data-i18n="orderQty">Order quantity :</span> <input type="text" id="field-orderQty" value="21,000" class="inline-num" oninput="syncVisualQty()"> <span data-i18n="pcs">Pcs.</span></div>
       </td>
       <td colspan="2" class="text-left">
         <div class="bold" style="margin-bottom:4px;" data-i18n="inspectedQty">Inspected Quantity :</div>
@@ -666,28 +666,59 @@ function updateRowName(blockIndex, rowIndex, val) {
   }
 }
 
+function forEachLinkedRow(row, fn) {
+  const uid = String(row.uid || '');
+  const match = uid.match(/^b\d+-(thread|length|width|brinell|pullout)-/);
+  const key = match && match[1];
+  if (key) {
+    Object.keys(blockRowsMap).forEach(blockKey => {
+      (blockRowsMap[blockKey] || []).forEach(o => {
+        const m = String(o.uid || '').match(/^b\d+-(thread|length|width|brinell|pullout)-/);
+        if (m && m[1] === key) fn(o);
+      });
+    });
+  } else if (uid.startsWith('shared-custom-')) {
+    Object.keys(blockRowsMap).forEach(blockKey => {
+      (blockRowsMap[blockKey] || []).forEach(o => { if (o.uid === uid) fn(o); });
+    });
+  } else {
+    fn(row);
+  }
+}
+
+function decimalsOf(str) {
+  const t = String(str).trim();
+  const i = t.indexOf('.');
+  return i < 0 ? 0 : t.length - i - 1;
+}
+
+// Nom. = (Min + Max) / 2, only when both Min and Max are valid numbers
+function calcNominal(minStr, maxStr) {
+  const a = parseFloat(minStr), b = parseFloat(maxStr);
+  if (String(minStr).trim() === '' || String(maxStr).trim() === '' || isNaN(a) || isNaN(b)) return null;
+  const dec = Math.min(6, Math.max(decimalsOf(minStr), decimalsOf(maxStr)) + 1);
+  return String(parseFloat(((a + b) / 2).toFixed(dec)));
+}
+
 function updateRowSpec(blockIndex, rowIndex, field, val) {
   const row = ensureBlockRows(blockIndex)[rowIndex];
   if (!row) return;
-  const match = String(row.uid || '').match(/^b\d+-(thread|length|width|brinell|pullout)-/);
-  const key = match && match[1];
 
-  // Specification fields follow the same product-specific template across blocks.
-  if (key) {
-    Object.keys(blockRowsMap).forEach(blockKey => {
-      (blockRowsMap[blockKey] || []).forEach(otherRow => {
-        const otherMatch = String(otherRow.uid || '').match(/^b\d+-(thread|length|width|brinell|pullout)-/);
-        if (otherMatch && otherMatch[1] === key) otherRow[field] = val;
-      });
-    });
-  } else if (String(row.uid || '').startsWith('shared-custom-')) {
-    Object.keys(blockRowsMap).forEach(blockKey => {
-      (blockRowsMap[blockKey] || []).forEach(otherRow => {
-        if (otherRow.uid === row.uid) otherRow[field] = val;
-      });
-    });
-  } else {
-    row[field] = val;
+  forEachLinkedRow(row, o => { o[field] = val; });
+
+  if (field === 'nom') {
+    // Typing a Nom. value manually stops auto-fill; clearing it re-enables auto-fill.
+    const manual = String(val).trim() !== '';
+    forEachLinkedRow(row, o => { o.nomManual = manual; });
+    if (!manual) {
+      const auto = calcNominal(row.min, row.max);
+      if (auto !== null) forEachLinkedRow(row, o => { o.nom = auto; });
+    }
+  } else if (field === 'min' || field === 'max') {
+    if (!row.nomManual) {
+      const auto = calcNominal(row.min, row.max);
+      if (auto !== null) forEachLinkedRow(row, o => { o.nom = auto; });
+    }
   }
   renderMeasurements();
 }
@@ -717,7 +748,7 @@ function updateSampleValue(blockIndex, rowIndex, colIndex, inputEl) {
 }
 
 function clearAllMeasurements() {
-  if (!confirm('確定要清空整份報告的測量數值，以及所有技术要求、公称值、最小值和最大值嗎？此動作不會清除報告抬頭及其他固定資料。')) return;
+  if (!confirm('確定要清空整份報告嗎？\n將清除：所有測量數值、技术要求、公称值／最小值／最大值，以及 Part No.、Order No.、Project、數量、Heat Number、備註、抄送、簽名與所有勾選項目。')) return;
 
   // Clear every block already stored, including blocks beyond the current sample count.
   const blockCount = Math.max(Math.ceil(sampleCount / 10), ...Object.keys(blockRowsMap).map(k => Number(k) + 1), 0);
@@ -730,8 +761,15 @@ function clearAllMeasurements() {
       row.nom = '';
       row.min = '';
       row.max = '';
+      row.nomManual = false;
     });
   }
+
+  // Clear every fillable header / footer field
+  ['field-partNo','field-orderNo','field-project','field-orderQty','field-visualQty',
+   'field-toolQty','field-heatNo','field-notes','field-copyTo','field-signature'
+  ].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  document.querySelectorAll('#certificate-sheet input[type="checkbox"]').forEach(c => { c.checked = false; });
 
   renderMeasurements();
 }
@@ -1100,6 +1138,29 @@ document.getElementById('measurement-container').addEventListener('keydown', fun
       }
     }
   }
+});
+
+// Visual (100%) quantity follows Order quantity automatically (can still be edited afterwards)
+function syncVisualQty() {
+  document.getElementById('field-visualQty').value = document.getElementById('field-orderQty').value;
+}
+
+// Mutually exclusive checkbox groups (click the checked one again to clear it)
+const exclusiveGroups = [
+  ['chk-31b-avail', 'chk-31b-not'],
+  ['chk-21-avail', 'chk-21-not'],
+  ['chk-galv', 'chk-corr-other', 'chk-corr-none'],
+  ['chk-app-yes', 'chk-app-rest', 'chk-app-no']
+];
+exclusiveGroups.forEach(group => {
+  group.forEach(id => {
+    document.getElementById(id).addEventListener('change', function () {
+      if (!this.checked) return;
+      group.forEach(otherId => {
+        if (otherId !== id) document.getElementById(otherId).checked = false;
+      });
+    });
+  });
 });
 
 // Init
