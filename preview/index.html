@@ -832,24 +832,24 @@ function renderMeasurements() {
     // Header Row (18% + 6% + 6% + 6% + 10*6.0% + 4% = 100%)
     let thead = '<tr>';
     if (b === 0) {
-      thead += `<th rowspan="2" style="width:18%;" data-i18n="reqHeader">${dict.reqHeader[currentLang]}</th>
-                <th rowspan="2" style="width:6%;" data-i18n="nomVal">${dict.nomVal[currentLang]}</th>
-                <th rowspan="2" style="width:6%;" data-i18n="minVal">${dict.minVal[currentLang]}</th>
-                <th rowspan="2" style="width:6%;" data-i18n="maxVal">${dict.maxVal[currentLang]}</th>
+      thead += `<th rowspan="2" data-i18n="reqHeader">${dict.reqHeader[currentLang]}</th>
+                <th rowspan="2" data-i18n="nomVal">${dict.nomVal[currentLang]}</th>
+                <th rowspan="2" data-i18n="minVal">${dict.minVal[currentLang]}</th>
+                <th rowspan="2" data-i18n="maxVal">${dict.maxVal[currentLang]}</th>
                 <th colspan="10" data-i18n="sampleHeader">${dict.sampleHeader[currentLang]}</th>
-                <th rowspan="2" class="row-action-th" style="width:4%;">Del</th></tr><tr>`;
+                <th rowspan="2" class="row-action-th">Del</th></tr><tr>`;
       for (let c = 0; c < 10; c++) {
         const sNum = startIdx + c + 1;
-        thead += `<th style="width:6.0%;">${sNum <= sampleCount ? sNum : ''}</th>`;
+        thead += `<th>${sNum <= sampleCount ? sNum : ''}</th>`;
       }
       thead += '</tr>';
     } else {
-      thead += `<th style="width:18%;"></th><th style="width:6%;"></th><th style="width:6%;"></th><th style="width:6%;"></th>`;
+      thead += `<th></th><th></th><th></th><th></th>`;
       for (let c = 0; c < 10; c++) {
         const sNum = startIdx + c + 1;
-        thead += `<th style="width:6.0%;">${sNum <= sampleCount ? sNum : ''}</th>`;
+        thead += `<th>${sNum <= sampleCount ? sNum : ''}</th>`;
       }
-      thead += `<th class="row-action-th" style="width:4%;"></th></tr>`;
+      thead += `<th class="row-action-th"></th></tr>`;
     }
 
     let tbody = '';
