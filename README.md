@@ -4,7 +4,7 @@
 
 **請使用以下網址開啟已確認正常的版本：**
 
-👉 https://shutinglee.github.io/DSI-Test-Report/preview/?v=20261215-4
+👉 https://shutinglee.github.io/DSI-Test-Report/preview/?v=20261215-7
 
 - 狀態：已完成測試並正式定案
 - 定案版本：2026-11-30（20261130-5）
