@@ -93,6 +93,16 @@
     vertical-align: middle;
   }
 
+  /* Shared column widths for every sample block (keeps all blocks aligned, screen + print) */
+  #measurement-container col.c-req    { width: 17%; }
+  #measurement-container col.c-spec   { width: 7%; }
+  #measurement-container col.c-sample { width: 5.8%; }
+  #measurement-container col.c-act    { width: 4%; }
+  /* Header cells may wrap instead of being cut off with "..." */
+  #measurement-container th { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; }
+
+  .page-label { display: none; }
+
   /* General inputs */
   input[type="text"], input[type="number"], textarea {
     width: 100%; border: 1px dashed #cbd5e0; background: #fffff0;
@@ -162,7 +172,9 @@
   .modal-footer { padding: 12px 20px; background: #f7fafc; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; gap: 10px; }
   .dict-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; align-items: center; border-bottom: 1px solid #edf2f7; padding-bottom: 6px; }
 
-  @media print {
+</style>
+<style id="print-style" media="print">
+  @page { size: A4; margin: 12mm; }
     body { background: #fff; padding: 0; }
     .toolbar, .no-print, .row-action-col, .row-action-th, .block-header-bar { display: none !important; }
     .sheet { box-shadow: none; padding: 10px; max-width: 100%; }
@@ -171,7 +183,18 @@
     }
     td.cell-ng { background-color: #ffe5e5 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .page-break { page-break-before: always; }
-  }
+    .measure-block { break-inside: avoid; page-break-inside: avoid; }
+    /* Delete column is hidden in print: give its width back to the other columns (sums to 100%) */
+    #measurement-container col.c-req    { width: 17%; }
+    #measurement-container col.c-spec   { width: 8%; }
+    #measurement-container col.c-sample { width: 5.9%; }
+    #measurement-container col.c-act    { display: none; }
+    .spec-blue-input, .req-name-input, .sample-input {
+      border: none !important; background: transparent !important; outline: none !important; padding: 0 !important;
+    }
+    .spec-blue-input { font-size: 12px !important; }
+    .page-label { display: block; text-align: right; font-size: 11px; font-weight: bold; height: 16px; line-height: 16px; margin: 0 0 8px 0; }
+    #footer-table { break-inside: avoid; page-break-inside: avoid; }
 </style>
 </head>
 <body>
@@ -256,7 +279,7 @@
   <div id="measurement-container"></div>
 
   <!-- Footer / Approval Table -->
-  <table>
+  <table id="footer-table">
     <tr>
       <td colspan="4" class="text-center bold">
         <span data-i18n="heatNumber">Heat Number</span> <input type="text" id="field-heatNo" value="“2610”– OK" style="width:180px; text-align:center; font-weight:bold;">
@@ -786,7 +809,6 @@ function renderMeasurements() {
   const container = document.getElementById('measurement-container');
   container.innerHTML = '';
   const blocks = Math.ceil(sampleCount / 10);
-  document.getElementById('page-indicator').innerText = `1 of ${Math.max(1, Math.ceil(blocks / 5))}`;
 
   for (let b = 0; b < blocks; b++) {
     const startIdx = b * 10;
@@ -794,7 +816,7 @@ function renderMeasurements() {
     const rows = ensureBlockRows(b);
 
     const wrapper = document.createElement('div');
-    if (b > 0 && b % 5 === 0) wrapper.classList.add('page-break');
+    wrapper.className = 'measure-block';
 
     // Per-block independent Add Row bar
     const bar = document.createElement('div');
@@ -858,12 +880,77 @@ function renderMeasurements() {
       tbody += tr;
     });
 
-    tbl.innerHTML = thead + tbody;
+    const colgroup = '<colgroup><col class="c-req"><col class="c-spec"><col class="c-spec"><col class="c-spec">'
+      + '<col class="c-sample">'.repeat(10) + '<col class="c-act"></colgroup>';
+    tbl.innerHTML = colgroup + thead + tbody;
     wrapper.appendChild(tbl);
     container.appendChild(wrapper);
   }
   updateSummary();
+  paginate();
 }
+
+// Accurate page count: measure every part in the real print layout, then place page breaks
+// ourselves so "Page X of N" is exactly what gets printed (A4, 12 mm margins, 100% scale).
+function paginate() {
+  const sheet = document.getElementById('certificate-sheet');
+  const container = document.getElementById('measurement-container');
+  const footer = document.getElementById('footer-table');
+  const printStyle = document.getElementById('print-style');
+  const title = sheet && sheet.querySelector('h1.doc-title');
+  const headerTable = sheet && sheet.querySelector('table');
+  if (!sheet || !container || !footer || !printStyle || !title || !headerTable) return;
+
+  // 1. Reset previous labels and breaks
+  sheet.querySelectorAll('.page-label').forEach(el => el.remove());
+  container.querySelectorAll('.measure-block').forEach(el => el.classList.remove('page-break'));
+  footer.classList.remove('page-break');
+
+  // 2. Measure with print styles applied at the printable width (synchronous, nothing is painted)
+  const prevMedia = printStyle.media;
+  const prevWidth = sheet.style.width, prevMax = sheet.style.maxWidth;
+  printStyle.media = 'all';
+  sheet.style.width = '186mm';      // A4 210 mm - 2 x 12 mm margins
+  sheet.style.maxWidth = 'none';
+
+  const blocks = Array.from(container.children).filter(el => el.classList.contains('measure-block'));
+  const flow = [headerTable, ...blocks, footer];
+  const top0 = title.getBoundingClientRect().top;
+  const tops = flow.map(el => el.getBoundingClientRect().top);
+  const endY = footer.getBoundingClientRect().bottom;
+  const heights = flow.map((el, i) => (i === 0 ? tops[1] - top0 : (i + 1 < flow.length ? tops[i + 1] : endY) - tops[i]));
+
+  printStyle.media = prevMedia;
+  sheet.style.width = prevWidth;
+  sheet.style.maxWidth = prevMax;
+
+  // 3. Simulate pages (A4 height 297 mm - 24 mm margins = 273 mm ≈ 1032 px, minus a safety margin)
+  const CAP = 1005, LABEL_H = 24, SHEET_PAD = 10;
+  let page = 1, y = SHEET_PAD + heights[0];
+  const starts = [];
+  for (let i = 1; i < flow.length; i++) {
+    if (y + heights[i] > CAP && y > LABEL_H) {
+      page++;
+      starts.push({ el: flow[i], page });
+      y = LABEL_H;
+    }
+    y += heights[i];
+  }
+  const total = page;
+
+  // 4. Apply page breaks, page labels and the header page number
+  const sep = currentLang === 'zh' ? ' / ' : ' of ';
+  const word = (dict.pageLabel && dict.pageLabel[currentLang]) || 'Page';
+  starts.forEach(st => {
+    const label = document.createElement('div');
+    label.className = 'page-label page-break';
+    label.textContent = `${word} ${st.page}${sep}${total}`;
+    st.el.parentNode.insertBefore(label, st.el);
+  });
+  const ind = document.getElementById('page-indicator');
+  if (ind) ind.innerText = `1${sep}${total}`;
+}
+window.addEventListener('beforeprint', paginate);
 
 function escapeAttr(str) {
   if (str === null || str === undefined) return '';
