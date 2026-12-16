@@ -94,9 +94,9 @@
   }
 
   /* Shared column widths for every sample block (keeps all blocks aligned, screen + print) */
-  #measurement-container col.c-req    { width: 16%; }
+  #measurement-container col.c-req    { width: 21%; }
   #measurement-container col.c-spec   { width: 6.5%; }
-  #measurement-container col.c-sample { width: 5.55%; }
+  #measurement-container col.c-sample { width: 5.05%; }
   #measurement-container col.c-act    { width: 9%; }
   /* Header cells may wrap instead of being cut off with "..." */
   #measurement-container th { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; }
@@ -136,6 +136,10 @@
     padding: 2px 4px !important;
     font-size: 12.5px !important;
   }
+  textarea.req-name-input {
+    display: block; resize: none; overflow: hidden; line-height: 1.25;
+    white-space: pre-wrap; word-break: break-word; height: var(--hs, auto);
+  }
   .req-name-input:focus {
     background-color: #ebf8ff !important;
     border: 1px solid #3182ce !important;
@@ -174,10 +178,10 @@
 
 </style>
 <style id="print-style" media="print">
-  @page { size: A4; margin: 12mm; }
+  @page { size: A4; margin: 12mm 6mm; }
     body { background: #fff; padding: 0; }
     .toolbar, .no-print, .row-action-col, .row-action-th, .block-header-bar { display: none !important; }
-    .sheet { box-shadow: none; padding: 10px; max-width: 100%; }
+    .sheet { box-shadow: none; padding: 10px 0; max-width: 100%; }
     input[type="text"], input[type="number"], textarea {
       border: none !important; background: transparent !important; padding: 0; color: #000 !important;
     }
@@ -185,14 +189,15 @@
     .page-break { page-break-before: always; }
     .measure-block { break-inside: avoid; page-break-inside: avoid; }
     /* Delete column is hidden in print: give its width back to the other columns (sums to 100%) */
-    #measurement-container col.c-req    { width: 17%; }
-    #measurement-container col.c-spec   { width: 8%; }
-    #measurement-container col.c-sample { width: 5.9%; }
+    #measurement-container col.c-req    { width: 23%; }
+    #measurement-container col.c-spec   { width: 7%; }
+    #measurement-container col.c-sample { width: 5.6%; }
     #measurement-container col.c-act    { display: none; }
     .spec-blue-input, .req-name-input, .sample-input {
       border: none !important; background: transparent !important; outline: none !important; padding: 0 !important;
     }
     .spec-blue-input { font-size: 12px !important; }
+    textarea.req-name-input { height: var(--hp, auto); }
     .page-label { display: block; text-align: right; font-size: 11px; font-weight: bold; height: 16px; line-height: 16px; margin: 0 0 8px 0; }
     #footer-table { break-inside: avoid; page-break-inside: avoid; }
 </style>
@@ -379,7 +384,7 @@ const defaultDict = {
   galvanized: { en: "Galvanized", zh: "镀锌" },
   other: { en: "Other", zh: "其他" },
   none: { en: "None", zh: "无" },
-  reqHeader: { en: "Requirement (see drawing)", zh: "技术要求（见图纸）" },
+  reqHeader: { en: "Requirement", zh: "技术要求" },
   nomVal: { en: "Nom.", zh: "公称值" },
   minVal: { en: "Min.", zh: "最小值" },
   maxVal: { en: "Max.", zh: "最大值" },
@@ -706,6 +711,7 @@ function updateRowName(blockIndex, rowIndex, val) {
     if (currentLang === 'zh') row.zh = val;
     else row.en = val;
   }
+  syncReqBoxes();
 }
 
 function forEachLinkedRow(row, fn) {
@@ -874,7 +880,7 @@ function renderMeasurements() {
     let tbody = '';
     rows.forEach((row, rIdx) => {
       let tr = `<tr>`;
-      tr += `<td class="text-left"><input type="text" class="req-name-input" value="${escapeAttr(getReqLabel(row))}" onchange="updateRowName(${b}, ${rIdx}, this.value)"></td>`;
+      tr += `<td class="text-left"><textarea rows="1" class="req-name-input" data-b="${b}" data-r="${rIdx}" onchange="updateRowName(${b}, ${rIdx}, this.value.replace(/\\s*\\n\\s*/g, ' '))" oninput="sizeReqBoxes('--hs')" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}">${escapeAttr(getReqLabel(row))}</textarea></td>`;
 
       tr += `<td class="text-center"><input type="text" class="spec-blue-input" value="${escapeAttr(row.nom)}" onchange="updateRowSpec(${b}, ${rIdx}, 'nom', this.value)"></td>`;
       tr += `<td class="text-center"><input type="text" class="spec-blue-input" value="${escapeAttr(row.min)}" onchange="updateRowSpec(${b}, ${rIdx}, 'min', this.value)"></td>`;
@@ -909,8 +915,31 @@ function renderMeasurements() {
   paginate();
 }
 
+// Requirement-name boxes grow with their text so long names wrap instead of being cut off.
+// Heights are stored per layout: --hs (screen) and --hp (print).
+function sizeReqBoxes(varName) {
+  document.querySelectorAll('textarea.req-name-input').forEach(t => {
+    t.style.height = '0px';
+    const cs = getComputedStyle(t);
+    const extra = (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+    const h = t.scrollHeight + extra;
+    t.style.removeProperty('height');
+    t.style.setProperty(varName, h + 'px');
+  });
+}
+
+// Keep the same inspection row's name identical in every block, then re-measure.
+function syncReqBoxes() {
+  document.querySelectorAll('textarea.req-name-input').forEach(t => {
+    const row = (blockRowsMap[t.dataset.b] || [])[t.dataset.r];
+    if (row) { const v = getReqLabel(row); if (t.value !== v) t.value = v; }
+  });
+  paginate();
+}
+window.addEventListener('resize', () => sizeReqBoxes('--hs'));
+
 // Accurate page count: measure every part in the real print layout, then place page breaks
-// ourselves so "Page X of N" is exactly what gets printed (A4, 12 mm margins, 100% scale).
+// ourselves so "Page X of N" is exactly what gets printed (A4, 12 mm top/bottom and 6 mm side margins, 100% scale).
 function paginate() {
   const sheet = document.getElementById('certificate-sheet');
   const container = document.getElementById('measurement-container');
@@ -929,8 +958,9 @@ function paginate() {
   const prevMedia = printStyle.media;
   const prevWidth = sheet.style.width, prevMax = sheet.style.maxWidth;
   printStyle.media = 'all';
-  sheet.style.width = '186mm';      // A4 210 mm - 2 x 12 mm margins
+  sheet.style.width = '198mm';      // A4 210 mm - 2 x 6 mm side margins
   sheet.style.maxWidth = 'none';
+  sizeReqBoxes('--hp');
 
   const blocks = Array.from(container.children).filter(el => el.classList.contains('measure-block'));
   const flow = [headerTable, ...blocks, footer];
@@ -942,6 +972,7 @@ function paginate() {
   printStyle.media = prevMedia;
   sheet.style.width = prevWidth;
   sheet.style.maxWidth = prevMax;
+  sizeReqBoxes('--hs');
 
   // 3. Simulate pages (A4 height 297 mm - 24 mm margins = 273 mm ≈ 1032 px, minus a safety margin)
   const CAP = 1005, LABEL_H = 24, SHEET_PAD = 10;
