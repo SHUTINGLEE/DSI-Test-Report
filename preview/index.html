@@ -94,10 +94,10 @@
   }
 
   /* Shared column widths for every sample block (keeps all blocks aligned, screen + print) */
-  #measurement-container col.c-req    { width: 17%; }
-  #measurement-container col.c-spec   { width: 7%; }
-  #measurement-container col.c-sample { width: 5.8%; }
-  #measurement-container col.c-act    { width: 4%; }
+  #measurement-container col.c-req    { width: 16%; }
+  #measurement-container col.c-spec   { width: 6.5%; }
+  #measurement-container col.c-sample { width: 5.55%; }
+  #measurement-container col.c-act    { width: 9%; }
   /* Header cells may wrap instead of being cut off with "..." */
   #measurement-container th { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; }
 
@@ -639,17 +639,36 @@ function insertSharedRowAfter(blockIndex, rowIndex) {
 }
 
 function deleteRowInBlock(blockIndex, rowIndex) {
-  // Detach this block's row list before deletion so it can never mutate
-  // another block if an imported/legacy state happens to share the array.
   const rows = ensureBlockRows(blockIndex).slice();
-  if (!rows[rowIndex]) return;
+  const row = rows[rowIndex];
+  if (!row) return;
   if (rows.length <= 1) {
     alert('此區段至少需要保留一列技术要求。');
     return;
   }
 
-  blockRowsMap[blockIndex] = rows;
-  rows.splice(rowIndex, 1);
+  if (blockIndex === 0) {
+    // Samples 1-10 is the template: delete the same inspection row from every block
+    const std = /^b\d+-(thread|length|width|brinell|pullout)-/;
+    const uid = String(row.uid || '');
+    const key = (uid.match(std) || [])[1];
+    const isSame = o => key ? (String(o.uid || '').match(std) || [])[1] === key : o.uid === uid;
+
+    const hasData = Object.keys(blockRowsMap).some(k =>
+      (blockRowsMap[k] || []).some(o => isSame(o) && (o.values || []).some(v => String(v || '').trim() !== '')));
+    if (hasData && !confirm('這一列已有測量數值，刪除後所有樣本區塊中的這一列都會一併刪除，確定嗎？')) return;
+
+    Object.keys(blockRowsMap).forEach(k => {
+      const list = (blockRowsMap[k] || []).slice();
+      const idx = list.findIndex(isSame);
+      if (idx >= 0 && list.length > 1) list.splice(idx, 1);
+      blockRowsMap[k] = list;
+    });
+  } else {
+    // Detach this block's row list before deletion so it can never mutate another block.
+    blockRowsMap[blockIndex] = rows;
+    rows.splice(rowIndex, 1);
+  }
   renderMeasurements();
 }
 
@@ -874,7 +893,7 @@ function renderMeasurements() {
 
       tr += `<td class="row-action-col text-center">
                ${b === 0 ? `<button type="button" class="btn-add-sm" style="margin-right:2px;" onclick="insertSharedRowAfter(0, ${rIdx})" title="在此技术要求下方新增一列">＋</button>` : ''}
-               <button type="button" class="btn-danger-sm" onclick="deleteRowInBlock(${b}, ${rIdx})" title="刪除此區段的這一列">✕</button>
+               <button type="button" class="btn-danger-sm" onclick="deleteRowInBlock(${b}, ${rIdx})" title="${b === 0 ? '刪除這一列（所有樣本區塊）' : '刪除此區段的這一列'}">✕</button>
              </td>`;
       tr += '</tr>';
       tbody += tr;
