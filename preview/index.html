@@ -37,6 +37,9 @@
   .btn-primary:hover { background: #2c5282; }
   .btn-success { background: #2f855a; color: #fff; border-color: #2f855a; }
   .btn-success:hover { background: #276749; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  #restore-banner { background: #fffbea; border: 1px solid #f6e05e; color: #744210; padding: 8px 14px; margin: 0 auto 10px; max-width: 1120px; border-radius: 6px; font-size: 13px; display: none; align-items: center; gap: 10px; flex-wrap: wrap; }
+  #restore-banner .btn { padding: 3px 10px; }
   .btn-warning { background: #d69e2e; color: #fff; border-color: #d69e2e; }
   .btn-warning:hover { background: #b7791f; }
   .btn-add-sm {
@@ -211,6 +214,8 @@
       <button id="btn-zh" onclick="setLang('zh')">简体中文</button>
     </div>
     <button class="btn btn-warning" onclick="openDictModal()">✏️ 編輯简体中文翻譯</button>
+    <button class="btn" type="button" id="btn-undo" onclick="undoAction()" title="復原上一步 (Ctrl+Z)" disabled>↶ 復原</button>
+    <button class="btn" type="button" id="btn-redo" onclick="redoAction()" title="重做 (Ctrl+Y)" disabled>↷ 重做</button>
     <button class="btn btn-danger" type="button" onclick="clearAllMeasurements()">🧹 清空全部測量數值</button>
     <label style="font-size:13px; font-weight:600; display:flex; align-items:center; gap:5px; margin-left:4px;">
       抽樣數量 (Samples):
@@ -913,6 +918,7 @@ function renderMeasurements() {
   }
   updateSummary();
   paginate();
+  if (typeof commitSnapshot === 'function') commitSnapshot();
 }
 
 // Requirement-name boxes grow with their text so long names wrap instead of being cut off.
@@ -1300,8 +1306,127 @@ exclusiveGroups.forEach(group => {
   });
 });
 
+// ===== Undo / Redo + automatic saving =====
+// Every change (typing, add/delete row, clear all, import ...) becomes a history step.
+// The latest state is also kept in this browser, so an accidental refresh loses nothing.
+var historyReady = false, historyBusy = false;
+var undoStack = [], redoStack = [], lastSnap = null, snapTimer = null;
+var HISTORY_LIMIT = 100;
+var AUTOSAVE_KEY = 'qc_ca102_autosave_v1';
+
+function snapshotString() {
+  const st = collectState();
+  delete st.dict;               // translations are not part of undo
+  return JSON.stringify(st);
+}
+
+function updateHistoryButtons() {
+  const u = document.getElementById('btn-undo'), r = document.getElementById('btn-redo');
+  if (u) u.disabled = undoStack.length === 0;
+  if (r) r.disabled = redoStack.length === 0;
+}
+
+function saveAutosave(str) {
+  try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ t: Date.now(), s: str })); } catch (e) {}
+}
+
+function commitSnapshot() {
+  if (!historyReady || historyBusy) return;
+  clearTimeout(snapTimer); snapTimer = null;
+  const cur = snapshotString();
+  if (cur === lastSnap) return;
+  if (lastSnap !== null) {
+    undoStack.push(lastSnap);
+    if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
+    redoStack = [];
+  }
+  lastSnap = cur;
+  saveAutosave(cur);
+  updateHistoryButtons();
+}
+
+function scheduleSnapshot() {
+  if (!historyReady || historyBusy) return;
+  clearTimeout(snapTimer);
+  snapTimer = setTimeout(commitSnapshot, 400);
+}
+
+function restoreSnapshot(str) {
+  historyBusy = true;
+  try { applyState(JSON.parse(str)); } finally { historyBusy = false; }
+  lastSnap = snapshotString();
+  saveAutosave(lastSnap);
+  updateHistoryButtons();
+}
+
+// A value is stored when its box loses focus; make sure a box still being edited is included.
+function flushActiveField() {
+  const a = document.activeElement;
+  if (a && a.closest && a.closest('#measurement-container') && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) {
+    a.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+}
+
+function undoAction() {
+  flushActiveField();
+  commitSnapshot();                       // capture anything typed in the last moment
+  if (!undoStack.length) return;
+  redoStack.push(lastSnap);
+  restoreSnapshot(undoStack.pop());
+}
+
+function redoAction() {
+  flushActiveField();
+  commitSnapshot();
+  if (!redoStack.length) return;
+  undoStack.push(lastSnap);
+  restoreSnapshot(redoStack.pop());
+}
+
+document.addEventListener('input', scheduleSnapshot);
+document.addEventListener('change', scheduleSnapshot);
+window.addEventListener('beforeunload', () => { flushActiveField(); commitSnapshot(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { flushActiveField(); commitSnapshot(); } });
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  if (e.target && e.target.closest && e.target.closest('.modal-backdrop')) return;   // keep normal undo inside dialogs
+  const k = String(e.key).toLowerCase();
+  if (k === 'z' && !e.shiftKey) { e.preventDefault(); undoAction(); }
+  else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redoAction(); }
+});
+
+function showRestoreBanner(ts) {
+  const bar = document.createElement('div');
+  bar.id = 'restore-banner'; bar.className = 'no-print';
+  const d = ts ? new Date(ts) : null;
+  const when = d ? `（${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}）` : '';
+  bar.innerHTML = `<span>✔ 已自動還原你上次編輯的內容${when}。如果要回到空白，可按「↶ 復原」。</span>`
+    + '<button class="btn" type="button" id="restore-dismiss">知道了</button>';
+  bar.style.display = 'flex';
+  document.body.insertBefore(bar, document.body.firstChild);
+  document.getElementById('restore-dismiss').onclick = () => bar.remove();
+}
+
 // Init
 renderMeasurements();
+(function initHistory() {
+  const blank = snapshotString();
+  let restoredAt = null;
+  try {
+    const o = JSON.parse(localStorage.getItem(AUTOSAVE_KEY) || 'null');
+    if (o && o.s && o.s !== blank) {
+      historyBusy = true;
+      try { applyState(JSON.parse(o.s)); } finally { historyBusy = false; }
+      restoredAt = o.t || true;
+    }
+  } catch (e) { historyBusy = false; }
+  lastSnap = snapshotString();
+  undoStack = restoredAt ? [blank] : [];
+  redoStack = [];
+  historyReady = true;
+  updateHistoryButtons();
+  if (restoredAt) showRestoreBanner(restoredAt === true ? null : restoredAt);
+})();
 </script>
 </body>
 </html>
