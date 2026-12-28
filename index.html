@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Quality Control Certificate (QC - CA-102)</title>
+<title>質量控制證書</title>
 <style>
   :root {
     --primary: #1a365d;
@@ -37,6 +37,9 @@
   .btn-primary:hover { background: #2c5282; }
   .btn-success { background: #2f855a; color: #fff; border-color: #2f855a; }
   .btn-success:hover { background: #276749; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  #restore-banner { background: #fffbea; border: 1px solid #f6e05e; color: #744210; padding: 8px 14px; margin: 0 auto 10px; max-width: 1120px; border-radius: 6px; font-size: 13px; display: none; align-items: center; gap: 10px; flex-wrap: wrap; }
+  #restore-banner .btn { padding: 3px 10px; }
   .btn-warning { background: #d69e2e; color: #fff; border-color: #d69e2e; }
   .btn-warning:hover { background: #b7791f; }
   .btn-add-sm {
@@ -93,6 +96,16 @@
     vertical-align: middle;
   }
 
+  /* Shared column widths for every sample block (keeps all blocks aligned, screen + print) */
+  #measurement-container col.c-req    { width: 21%; }
+  #measurement-container col.c-spec   { width: 6.5%; }
+  #measurement-container col.c-sample { width: 5.05%; }
+  #measurement-container col.c-act    { width: 9%; }
+  /* Header cells may wrap instead of being cut off with "..." */
+  #measurement-container th { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; }
+
+  .page-label { display: none; }
+
   /* General inputs */
   input[type="text"], input[type="number"], textarea {
     width: 100%; border: 1px dashed #cbd5e0; background: #fffff0;
@@ -125,6 +138,10 @@
     background-color: #f7fafc !important;
     padding: 2px 4px !important;
     font-size: 12.5px !important;
+  }
+  textarea.req-name-input {
+    display: block; resize: none; overflow: hidden; line-height: 1.25;
+    white-space: pre-wrap; word-break: break-word; height: var(--hs, auto);
   }
   .req-name-input:focus {
     background-color: #ebf8ff !important;
@@ -162,16 +179,30 @@
   .modal-footer { padding: 12px 20px; background: #f7fafc; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; gap: 10px; }
   .dict-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; align-items: center; border-bottom: 1px solid #edf2f7; padding-bottom: 6px; }
 
-  @media print {
+</style>
+<style id="print-style" media="print">
+  @page { size: A4; margin: 12mm 6mm; }
     body { background: #fff; padding: 0; }
     .toolbar, .no-print, .row-action-col, .row-action-th, .block-header-bar { display: none !important; }
-    .sheet { box-shadow: none; padding: 10px; max-width: 100%; }
+    .sheet { box-shadow: none; padding: 10px 0; max-width: 100%; }
     input[type="text"], input[type="number"], textarea {
       border: none !important; background: transparent !important; padding: 0; color: #000 !important;
     }
     td.cell-ng { background-color: #ffe5e5 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .page-break { page-break-before: always; }
-  }
+    .measure-block { break-inside: avoid; page-break-inside: avoid; }
+    /* Delete column is hidden in print: give its width back to the other columns (sums to 100%) */
+    #measurement-container col.c-req    { width: 23%; }
+    #measurement-container col.c-spec   { width: 7%; }
+    #measurement-container col.c-sample { width: 5.6%; }
+    #measurement-container col.c-act    { display: none; }
+    .spec-blue-input, .req-name-input, .sample-input {
+      border: none !important; background: transparent !important; outline: none !important; padding: 0 !important;
+    }
+    .spec-blue-input { font-size: 12px !important; }
+    textarea.req-name-input { height: var(--hp, auto); }
+    .page-label { display: block; text-align: right; font-size: 11px; font-weight: bold; height: 16px; line-height: 16px; margin: 0 0 8px 0; }
+    #footer-table { break-inside: avoid; page-break-inside: avoid; }
 </style>
 </head>
 <body>
@@ -183,6 +214,9 @@
       <button id="btn-zh" onclick="setLang('zh')">简体中文</button>
     </div>
     <button class="btn btn-warning" onclick="openDictModal()">✏️ 編輯简体中文翻譯</button>
+    <button class="btn" type="button" id="btn-undo" onclick="undoAction()" title="復原上一步 (Ctrl+Z)" disabled>↶ 復原</button>
+    <button class="btn" type="button" id="btn-redo" onclick="redoAction()" title="重做 (Ctrl+Y)" disabled>↷ 重做</button>
+    <button class="btn btn-danger" type="button" onclick="clearAllMeasurements()">🧹 清空全部測量數值</button>
     <label style="font-size:13px; font-weight:600; display:flex; align-items:center; gap:5px; margin-left:4px;">
       抽樣數量 (Samples):
       <input type="number" id="sample-count-input" value="100" min="1" max="500" style="width:68px; text-align:center;" onchange="updateSampleCount(this.value)">
@@ -203,14 +237,14 @@
     <tr>
       <td style="width: 24%;"></td>
       <td style="width: 34%;" class="text-center bold" style="font-size:15px;" data-i18n="inspectionSheet">Inspection Sheet</td>
-      <td style="width: 28%;" class="text-center bold"><span data-i18n="partNoLabel">Part No.</span> <input type="text" id="field-partNo" value="15 F 2128 0720" class="inline-input bold"></td>
+      <td style="width: 28%;" class="text-center bold"><span data-i18n="partNoLabel">Part No.</span> <input type="text" id="field-partNo" value="" class="inline-input bold"></td>
       <td style="width: 14%;" class="text-center bold"><span data-i18n="pageLabel">Page</span><br><span id="page-indicator">1 of 2</span></td>
     </tr>
     <tr>
       <td colspan="2" class="text-left">
         <div style="margin-bottom:4px;"><span class="bold" data-i18n="orderNo">Order No.:</span> <input type="text" id="field-orderNo" value="BE263485" class="inline-input"></div>
         <div style="margin-bottom:4px;"><span class="bold" data-i18n="project">Project :</span> <input type="text" id="field-project" value="" class="inline-input"></div>
-        <div><span class="bold" data-i18n="orderQty">Order quantity :</span> <input type="text" id="field-orderQty" value="21,000" class="inline-num"> <span data-i18n="pcs">Pcs.</span></div>
+        <div><span class="bold" data-i18n="orderQty">Order quantity :</span> <input type="text" id="field-orderQty" value="21,000" class="inline-num" oninput="syncVisualQty()"> <span data-i18n="pcs">Pcs.</span></div>
       </td>
       <td colspan="2" class="text-left">
         <div class="bold" style="margin-bottom:4px;" data-i18n="inspectedQty">Inspected Quantity :</div>
@@ -255,7 +289,7 @@
   <div id="measurement-container"></div>
 
   <!-- Footer / Approval Table -->
-  <table>
+  <table id="footer-table">
     <tr>
       <td colspan="4" class="text-center bold">
         <span data-i18n="heatNumber">Heat Number</span> <input type="text" id="field-heatNo" value="“2610”– OK" style="width:180px; text-align:center; font-weight:bold;">
@@ -355,7 +389,7 @@ const defaultDict = {
   galvanized: { en: "Galvanized", zh: "镀锌" },
   other: { en: "Other", zh: "其他" },
   none: { en: "None", zh: "无" },
-  reqHeader: { en: "Requirement (see drawing)", zh: "技术要求（见图纸）" },
+  reqHeader: { en: "Requirement", zh: "技术要求" },
   nomVal: { en: "Nom.", zh: "公称值" },
   minVal: { en: "Min.", zh: "最小值" },
   maxVal: { en: "Max.", zh: "最大值" },
@@ -426,7 +460,18 @@ const initialPullout = [199,202,202,203,199,202,201,200,204,200];
 let blockRowsMap = {};
 
 function createDefaultRowsForBlock(blockIndex) {
-  const startIdx = blockIndex * 10;
+  // Every newly created sample block starts with the exact same row structure
+  // as the first block. Only the sample measurements remain independent.
+  if (blockIndex > 0) {
+    return createDefaultRowsForBlock(0).map(row => ({
+      ...row,
+      uid: String(row.uid || '').replace(/^b0-/, `b${blockIndex}-`),
+      values: new Array(10).fill(''),
+      mergedSpec: false
+    }));
+  }
+
+  const startIdx = 0;
   const rows = [];
   const baseDefs = [
     { id: 'thread', en: 'Thread Diameter', zh: '螺纹直径', nom: '15.4', min: '15.2', max: '15.6', mergedSpec: false, src: initialThread },
@@ -438,7 +483,7 @@ function createDefaultRowsForBlock(blockIndex) {
     const vals = [];
     for (let c = 0; c < 10; c++) {
       const idx = startIdx + c;
-      vals.push(def.src[idx] !== undefined ? def.src[idx] : '');
+      vals.push(''); // 新報告預設空白；舊資料可透過 JSON 匯入
     }
     rows.push({
       uid: `b${blockIndex}-${def.id}-${Math.random().toString(36).slice(2, 7)}`,
@@ -456,7 +501,7 @@ function createDefaultRowsForBlock(blockIndex) {
     const bVals = [];
     for (let c = 0; c < 10; c++) {
       const idx = startIdx + c;
-      bVals.push(initialBrinell[idx] !== undefined ? initialBrinell[idx] : '');
+      bVals.push(''); // 新報告預設空白
     }
     rows.push({
       uid: `b${blockIndex}-brinell-${Math.random().toString(36).slice(2, 7)}`,
@@ -473,16 +518,16 @@ function createDefaultRowsForBlock(blockIndex) {
   if (blockIndex === 0) {
     const pVals = [];
     for (let c = 0; c < 10; c++) {
-      pVals.push(initialPullout[c] !== undefined ? initialPullout[c] : '');
+      pVals.push(''); // 新報告預設空白
     }
     rows.push({
       uid: `b${blockIndex}-pullout-${Math.random().toString(36).slice(2, 7)}`,
       en: 'Pull out test (cone)',
       zh: '拉拔测试（锥体）',
       nom: '190kN',
-      min: '190',
+      min: '',
       max: '',
-      mergedSpec: true,
+      mergedSpec: false,
       values: pVals
     });
   }
@@ -498,37 +543,142 @@ function ensureBlockRows(blockIndex) {
   const startIdx = blockIndex * 10;
   const activeCount = Math.max(0, Math.min(10, sampleCount - startIdx));
   blockRowsMap[blockIndex].forEach(r => {
+    // All rows use three independent specification cells; migrate legacy merged rows.
+    r.mergedSpec = false;
     if (!Array.isArray(r.values)) r.values = [];
     while (r.values.length < activeCount) r.values.push('');
   });
   return blockRowsMap[blockIndex];
 }
 
-function addRowInBlock(blockIndex) {
-  const rows = ensureBlockRows(blockIndex);
-  const startIdx = blockIndex * 10;
-  const activeCount = Math.max(0, Math.min(10, sampleCount - startIdx));
-  const n = rows.length + 1;
-  rows.push({
-    uid: `b${blockIndex}-custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    en: `Custom Test ${n}`,
-    zh: `自定测试项目 ${n}`,
+function createSharedCustomRow(sharedId, activeCount, number) {
+  return {
+    uid: sharedId,
+    en: `Custom Test ${number}`,
+    zh: `自定测试项目 ${number}`,
     nom: '',
     min: '',
     max: '',
     mergedSpec: false,
     values: new Array(activeCount).fill('')
-  });
+  };
+}
+
+function addSharedRowAtPosition(anchorRowIndex, insertAfter) {
+  const templateRows = ensureBlockRows(0);
+  const anchor = templateRows[anchorRowIndex];
+  if (!anchor) return;
+
+  const sharedId = `shared-custom-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const blockCount = Math.ceil(sampleCount / 10);
+  const number = templateRows.filter(r => String(r.uid || '').startsWith('shared-custom-')).length + 1;
+  const standardMatch = String(anchor.uid || '').match(/^b\d+-(thread|length|width|brinell|pullout)-/);
+  const standardKey = standardMatch && standardMatch[1];
+
+  // First pass: insert beside the matching anchor in every block.
+  for (let b = 0; b < blockCount; b++) {
+    const rows = ensureBlockRows(b);
+    const activeCount = Math.max(0, Math.min(10, sampleCount - b * 10));
+    let anchorIndex = -1;
+
+    if (String(anchor.uid || '').startsWith('shared-custom-')) {
+      anchorIndex = rows.findIndex(r => r.uid === anchor.uid);
+    } else if (standardKey) {
+      anchorIndex = rows.findIndex(r => {
+        const match = String(r.uid || '').match(/^b\d+-(thread|length|width|brinell|pullout)-/);
+        return match && match[1] === standardKey;
+      });
+    } else {
+      anchorIndex = rows.findIndex(r => r.uid === anchor.uid);
+    }
+
+    if (rows.some(r => r.uid === sharedId)) continue;
+    const insertIndex = anchorIndex >= 0 ? anchorIndex + (insertAfter ? 1 : 0) : rows.length;
+    rows.splice(insertIndex, 0, createSharedCustomRow(sharedId, activeCount, number));
+  }
+
+  // Second pass: verify every block has exactly one copy of the new row.
+  // Legacy blocks with a different row layout are anchored to the closest
+  // preceding row that can be matched; if none exists, append the row.
+  for (let b = 0; b < blockCount; b++) {
+    const rows = ensureBlockRows(b);
+    if (rows.some(r => r.uid === sharedId)) continue;
+
+    let insertIndex = -1;
+    for (let i = anchorRowIndex; i >= 0; i--) {
+      const templateRow = templateRows[i];
+      if (!templateRow) continue;
+      let matchIndex = -1;
+
+      if (String(templateRow.uid || '').startsWith('shared-custom-')) {
+        matchIndex = rows.findIndex(r => r.uid === templateRow.uid);
+      } else {
+        const m = String(templateRow.uid || '').match(/^b\d+-(thread|length|width|brinell|pullout)-/);
+        if (m) {
+          matchIndex = rows.findIndex(r => {
+            const other = String(r.uid || '').match(/^b\d+-(thread|length|width|brinell|pullout)-/);
+            return other && other[1] === m[1];
+          });
+        } else {
+          matchIndex = rows.findIndex(r => r.uid === templateRow.uid);
+        }
+      }
+
+      if (matchIndex >= 0) {
+        insertIndex = matchIndex + (i === anchorRowIndex && insertAfter ? 1 : 0);
+        break;
+      }
+    }
+
+    const activeCount = Math.max(0, Math.min(10, sampleCount - b * 10));
+    rows.splice(insertIndex >= 0 ? insertIndex : rows.length, 0,
+      createSharedCustomRow(sharedId, activeCount, number));
+  }
+
   renderMeasurements();
+}
+function addRowInBlock(blockIndex) {
+  // The first sample block is the only template for adding shared inspection rows.
+  if (blockIndex !== 0) return;
+  addSharedRowAtPosition(ensureBlockRows(0).length - 1, true);
+}
+
+function insertSharedRowAfter(blockIndex, rowIndex) {
+  if (blockIndex !== 0) return;
+  addSharedRowAtPosition(rowIndex, true);
 }
 
 function deleteRowInBlock(blockIndex, rowIndex) {
-  const rows = ensureBlockRows(blockIndex);
+  const rows = ensureBlockRows(blockIndex).slice();
+  const row = rows[rowIndex];
+  if (!row) return;
   if (rows.length <= 1) {
     alert('此區段至少需要保留一列技术要求。');
     return;
   }
-  rows.splice(rowIndex, 1);
+
+  if (blockIndex === 0) {
+    // Samples 1-10 is the template: delete the same inspection row from every block
+    const std = /^b\d+-(thread|length|width|brinell|pullout)-/;
+    const uid = String(row.uid || '');
+    const key = (uid.match(std) || [])[1];
+    const isSame = o => key ? (String(o.uid || '').match(std) || [])[1] === key : o.uid === uid;
+
+    const hasData = Object.keys(blockRowsMap).some(k =>
+      (blockRowsMap[k] || []).some(o => isSame(o) && (o.values || []).some(v => String(v || '').trim() !== '')));
+    if (hasData && !confirm('這一列已有測量數值，刪除後所有樣本區塊中的這一列都會一併刪除，確定嗎？')) return;
+
+    Object.keys(blockRowsMap).forEach(k => {
+      const list = (blockRowsMap[k] || []).slice();
+      const idx = list.findIndex(isSame);
+      if (idx >= 0 && list.length > 1) list.splice(idx, 1);
+      blockRowsMap[k] = list;
+    });
+  } else {
+    // Detach this block's row list before deletion so it can never mutate another block.
+    blockRowsMap[blockIndex] = rows;
+    rows.splice(rowIndex, 1);
+  }
   renderMeasurements();
 }
 
@@ -539,14 +689,90 @@ function getReqLabel(row) {
 function updateRowName(blockIndex, rowIndex, val) {
   const row = ensureBlockRows(blockIndex)[rowIndex];
   if (!row) return;
-  if (currentLang === 'zh') row.zh = val;
-  else row.en = val;
+  const match = String(row.uid || '').match(/^b\d+-(thread|length|width|brinell|pullout)-/);
+  const key = match && match[1];
+
+  // The first 10-sample block is the specification template for this report.
+  if (key) {
+    Object.keys(blockRowsMap).forEach(blockKey => {
+      (blockRowsMap[blockKey] || []).forEach(otherRow => {
+        const otherMatch = String(otherRow.uid || '').match(/^b\d+-(thread|length|width|brinell|pullout)-/);
+        if (otherMatch && otherMatch[1] === key) {
+          if (currentLang === 'zh') otherRow.zh = val;
+          else otherRow.en = val;
+        }
+      });
+    });
+  } else if (String(row.uid || '').startsWith('shared-custom-')) {
+    Object.keys(blockRowsMap).forEach(blockKey => {
+      (blockRowsMap[blockKey] || []).forEach(otherRow => {
+        if (otherRow.uid === row.uid) {
+          if (currentLang === 'zh') otherRow.zh = val;
+          else otherRow.en = val;
+        }
+      });
+    });
+  } else {
+    if (currentLang === 'zh') row.zh = val;
+    else row.en = val;
+  }
+  syncReqBoxes();
+}
+
+function forEachLinkedRow(row, fn) {
+  const uid = String(row.uid || '');
+  const match = uid.match(/^b\d+-(thread|length|width|brinell|pullout)-/);
+  const key = match && match[1];
+  if (key) {
+    Object.keys(blockRowsMap).forEach(blockKey => {
+      (blockRowsMap[blockKey] || []).forEach(o => {
+        const m = String(o.uid || '').match(/^b\d+-(thread|length|width|brinell|pullout)-/);
+        if (m && m[1] === key) fn(o);
+      });
+    });
+  } else if (uid.startsWith('shared-custom-')) {
+    Object.keys(blockRowsMap).forEach(blockKey => {
+      (blockRowsMap[blockKey] || []).forEach(o => { if (o.uid === uid) fn(o); });
+    });
+  } else {
+    fn(row);
+  }
+}
+
+function decimalsOf(str) {
+  const t = String(str).trim();
+  const i = t.indexOf('.');
+  return i < 0 ? 0 : t.length - i - 1;
+}
+
+// Nom. = (Min + Max) / 2, only when both Min and Max are valid numbers
+function calcNominal(minStr, maxStr) {
+  const a = parseFloat(minStr), b = parseFloat(maxStr);
+  if (String(minStr).trim() === '' || String(maxStr).trim() === '' || isNaN(a) || isNaN(b)) return null;
+  const dec = Math.min(6, Math.max(decimalsOf(minStr), decimalsOf(maxStr)) + 1);
+  return String(parseFloat(((a + b) / 2).toFixed(dec)));
 }
 
 function updateRowSpec(blockIndex, rowIndex, field, val) {
   const row = ensureBlockRows(blockIndex)[rowIndex];
   if (!row) return;
-  row[field] = val;
+
+  forEachLinkedRow(row, o => { o[field] = val; });
+
+  if (field === 'nom') {
+    // Typing a Nom. value manually stops auto-fill; clearing it re-enables auto-fill.
+    const manual = String(val).trim() !== '';
+    forEachLinkedRow(row, o => { o.nomManual = manual; });
+    if (!manual) {
+      const auto = calcNominal(row.min, row.max);
+      if (auto !== null) forEachLinkedRow(row, o => { o.nom = auto; });
+    }
+  } else if (field === 'min' || field === 'max') {
+    if (!row.nomManual) {
+      const auto = calcNominal(row.min, row.max);
+      if (auto !== null) forEachLinkedRow(row, o => { o.nom = auto; });
+    }
+  }
   renderMeasurements();
 }
 
@@ -555,19 +781,13 @@ function checkNg(row, val) {
   const num = parseFloat(val);
   const minVal = parseFloat(row.min);
   const maxVal = parseFloat(row.max);
-  const hasMin = row.min !== '' && row.min !== null && row.min !== undefined && !isNaN(minVal);
+  let hasMin = row.min !== '' && row.min !== null && row.min !== undefined && !isNaN(minVal);
   const hasMax = row.max !== '' && row.max !== null && row.max !== undefined && !isNaN(maxVal);
 
-  if (row.mergedSpec) {
-    const match = String(row.nom).match(/-?\d+(\.\d+)?/);
-    if (match) {
-      const threshold = parseFloat(match[0]);
-      if (num < threshold) return true;
-    }
-    return false;
-  }
-
   if (hasMin && num < minVal) return true;
+  // 拉力测试：Min. 留空时，以 Nom. 的 kN 值作为下限
+  const kn = /^\s*(\d+(?:\.\d+)?)\s*kN\s*$/i.exec(row.nom || '');
+  if (!hasMin && kn && num < Number(kn[1])) return true;
   if (hasMax && num > maxVal) return true;
   return false;
 }
@@ -583,6 +803,33 @@ function updateSampleValue(blockIndex, rowIndex, colIndex, inputEl) {
   updateSummary();
 }
 
+function clearAllMeasurements() {
+  if (!confirm('確定要清空整份報告嗎？\n將清除：所有測量數值、技术要求、公称值／最小值／最大值，以及 Part No.、Order No.、Project、數量、Heat Number、備註、抄送、簽名與所有勾選項目。')) return;
+
+  // Clear every block already stored, including blocks beyond the current sample count.
+  const blockCount = Math.max(Math.ceil(sampleCount / 10), ...Object.keys(blockRowsMap).map(k => Number(k) + 1), 0);
+  for (let b = 0; b < blockCount; b++) {
+    const rows = blockRowsMap[b] || ensureBlockRows(b);
+    rows.forEach(row => {
+      row.values = new Array(10).fill('');
+      row.en = '';
+      row.zh = '';
+      row.nom = '';
+      row.min = '';
+      row.max = '';
+      row.nomManual = false;
+    });
+  }
+
+  // Clear every fillable header / footer field
+  ['field-partNo','field-orderNo','field-project','field-orderQty','field-visualQty',
+   'field-toolQty','field-heatNo','field-notes','field-copyTo','field-signature'
+  ].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  document.querySelectorAll('#certificate-sheet input[type="checkbox"]').forEach(c => { c.checked = false; });
+
+  renderMeasurements();
+}
+
 function updateSampleCount(val) {
   const n = Math.max(1, Math.min(500, parseInt(val, 10) || 100));
   sampleCount = n;
@@ -595,7 +842,6 @@ function renderMeasurements() {
   const container = document.getElementById('measurement-container');
   container.innerHTML = '';
   const blocks = Math.ceil(sampleCount / 10);
-  document.getElementById('page-indicator').innerText = `1 of ${Math.max(1, Math.ceil(blocks / 5))}`;
 
   for (let b = 0; b < blocks; b++) {
     const startIdx = b * 10;
@@ -603,14 +849,14 @@ function renderMeasurements() {
     const rows = ensureBlockRows(b);
 
     const wrapper = document.createElement('div');
-    if (b > 0 && b % 5 === 0) wrapper.classList.add('page-break');
+    wrapper.className = 'measure-block';
 
     // Per-block independent Add Row bar
     const bar = document.createElement('div');
     bar.className = 'block-header-bar';
     bar.innerHTML = `
-      <span>Samples ${startIdx + 1} – ${endIdx}</span>
-      <button type="button" class="btn-add-sm" onclick="addRowInBlock(${b})">＋ 在此區段新增列</button>
+      <span>Samples ${startIdx + 1} – ${endIdx}${b === 0 ? '（範本區塊）' : ''}</span>
+      ${b === 0 ? '<button type="button" class="btn-add-sm" onclick="addRowInBlock(0)">＋ 在最後新增列</button>' : ''}
     `;
     wrapper.appendChild(bar);
 
@@ -619,63 +865,151 @@ function renderMeasurements() {
     // Header Row (18% + 6% + 6% + 6% + 10*6.0% + 4% = 100%)
     let thead = '<tr>';
     if (b === 0) {
-      thead += `<th rowspan="2" style="width:18%;" data-i18n="reqHeader">${dict.reqHeader[currentLang]}</th>
-                <th rowspan="2" style="width:6%;" data-i18n="nomVal">${dict.nomVal[currentLang]}</th>
-                <th rowspan="2" style="width:6%;" data-i18n="minVal">${dict.minVal[currentLang]}</th>
-                <th rowspan="2" style="width:6%;" data-i18n="maxVal">${dict.maxVal[currentLang]}</th>
+      thead += `<th rowspan="2" data-i18n="reqHeader">${dict.reqHeader[currentLang]}</th>
+                <th rowspan="2" data-i18n="nomVal">${dict.nomVal[currentLang]}</th>
+                <th rowspan="2" data-i18n="minVal">${dict.minVal[currentLang]}</th>
+                <th rowspan="2" data-i18n="maxVal">${dict.maxVal[currentLang]}</th>
                 <th colspan="10" data-i18n="sampleHeader">${dict.sampleHeader[currentLang]}</th>
-                <th rowspan="2" class="row-action-th" style="width:4%;">Del</th></tr><tr>`;
+                <th rowspan="2" class="row-action-th">Del</th></tr><tr>`;
       for (let c = 0; c < 10; c++) {
         const sNum = startIdx + c + 1;
-        thead += `<th style="width:6.0%;">${sNum <= sampleCount ? sNum : ''}</th>`;
+        thead += `<th>${sNum <= sampleCount ? sNum : ''}</th>`;
       }
       thead += '</tr>';
     } else {
-      thead += `<th style="width:18%;"></th><th style="width:6%;"></th><th style="width:6%;"></th><th style="width:6%;"></th>`;
+      thead += `<th></th><th></th><th></th><th></th>`;
       for (let c = 0; c < 10; c++) {
         const sNum = startIdx + c + 1;
-        thead += `<th style="width:6.0%;">${sNum <= sampleCount ? sNum : ''}</th>`;
+        thead += `<th>${sNum <= sampleCount ? sNum : ''}</th>`;
       }
-      thead += `<th class="row-action-th" style="width:4%;"></th></tr>`;
+      thead += `<th class="row-action-th"></th></tr>`;
     }
 
     let tbody = '';
     rows.forEach((row, rIdx) => {
       let tr = `<tr>`;
-      tr += `<td class="text-left"><input type="text" class="req-name-input" value="${escapeAttr(getReqLabel(row))}" onchange="updateRowName(${b}, ${rIdx}, this.value)"></td>`;
+      tr += `<td class="text-left"><textarea rows="1" class="req-name-input" data-b="${b}" data-r="${rIdx}" onchange="updateRowName(${b}, ${rIdx}, this.value.replace(/\\s*\\n\\s*/g, ' '))" oninput="sizeReqBoxes('--hs')" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}">${escapeAttr(getReqLabel(row))}</textarea></td>`;
 
-      if (row.mergedSpec) {
-        tr += `<td colspan="3" class="text-center"><input type="text" class="spec-blue-input" value="${escapeAttr(row.nom || '190kN')}" onchange="updateRowSpec(${b}, ${rIdx}, 'nom', this.value)"></td>`;
-      } else {
-        tr += `<td class="text-center"><input type="text" class="spec-blue-input" value="${escapeAttr(row.nom)}" onchange="updateRowSpec(${b}, ${rIdx}, 'nom', this.value)"></td>`;
-        tr += `<td class="text-center"><input type="text" class="spec-blue-input" value="${escapeAttr(row.min)}" onchange="updateRowSpec(${b}, ${rIdx}, 'min', this.value)"></td>`;
-        tr += `<td class="text-center"><input type="text" class="spec-blue-input" value="${escapeAttr(row.max)}" onchange="updateRowSpec(${b}, ${rIdx}, 'max', this.value)"></td>`;
-      }
+      tr += `<td class="text-center"><input type="text" class="spec-blue-input" value="${escapeAttr(row.nom)}" onchange="updateRowSpec(${b}, ${rIdx}, 'nom', this.value)"></td>`;
+      tr += `<td class="text-center"><input type="text" class="spec-blue-input" value="${escapeAttr(row.min)}" onchange="updateRowSpec(${b}, ${rIdx}, 'min', this.value)"></td>`;
+      tr += `<td class="text-center"><input type="text" class="spec-blue-input" value="${escapeAttr(row.max)}" onchange="updateRowSpec(${b}, ${rIdx}, 'max', this.value)"></td>`;
 
       for (let c = 0; c < 10; c++) {
         const sNum = startIdx + c + 1;
         if (sNum <= sampleCount) {
           const val = (row.values && row.values[c] !== undefined) ? row.values[c] : '';
           const isNg = checkNg(row, val);
-          tr += `<td class="${isNg ? 'cell-ng' : ''}"><input type="text" class="sample-input" value="${escapeAttr(val)}" onchange="updateSampleValue(${b}, ${rIdx}, ${c}, this)"></td>`;
+          tr += `<td class="${isNg ? 'cell-ng' : ''}"><input type="text" class="sample-input" data-col="${c}" value="${escapeAttr(val)}" onchange="updateSampleValue(${b}, ${rIdx}, ${c}, this)"></td>`;
         } else {
           tr += `<td style="background:#f7fafc;"></td>`;
         }
       }
 
       tr += `<td class="row-action-col text-center">
-               <button type="button" class="btn-danger-sm" onclick="deleteRowInBlock(${b}, ${rIdx})" title="刪除此區段的這一列">✕</button>
+               ${b === 0 ? `<button type="button" class="btn-add-sm" style="margin-right:2px;" onclick="insertSharedRowAfter(0, ${rIdx})" title="在此技术要求下方新增一列">＋</button>` : ''}
+               <button type="button" class="btn-danger-sm" onclick="deleteRowInBlock(${b}, ${rIdx})" title="${b === 0 ? '刪除這一列（所有樣本區塊）' : '刪除此區段的這一列'}">✕</button>
              </td>`;
       tr += '</tr>';
       tbody += tr;
     });
 
-    tbl.innerHTML = thead + tbody;
+    const colgroup = '<colgroup><col class="c-req"><col class="c-spec"><col class="c-spec"><col class="c-spec">'
+      + '<col class="c-sample">'.repeat(10) + '<col class="c-act"></colgroup>';
+    tbl.innerHTML = colgroup + thead + tbody;
     wrapper.appendChild(tbl);
     container.appendChild(wrapper);
   }
   updateSummary();
+  paginate();
+  if (typeof commitSnapshot === 'function') commitSnapshot();
 }
+
+// Requirement-name boxes grow with their text so long names wrap instead of being cut off.
+// Heights are stored per layout: --hs (screen) and --hp (print).
+function sizeReqBoxes(varName) {
+  document.querySelectorAll('textarea.req-name-input').forEach(t => {
+    t.style.height = '0px';
+    const cs = getComputedStyle(t);
+    const extra = (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+    const h = t.scrollHeight + extra;
+    t.style.removeProperty('height');
+    t.style.setProperty(varName, h + 'px');
+  });
+}
+
+// Keep the same inspection row's name identical in every block, then re-measure.
+function syncReqBoxes() {
+  document.querySelectorAll('textarea.req-name-input').forEach(t => {
+    const row = (blockRowsMap[t.dataset.b] || [])[t.dataset.r];
+    if (row) { const v = getReqLabel(row); if (t.value !== v) t.value = v; }
+  });
+  paginate();
+}
+window.addEventListener('resize', () => sizeReqBoxes('--hs'));
+
+// Accurate page count: measure every part in the real print layout, then place page breaks
+// ourselves so "Page X of N" is exactly what gets printed (A4, 12 mm top/bottom and 6 mm side margins, 100% scale).
+function paginate() {
+  const sheet = document.getElementById('certificate-sheet');
+  const container = document.getElementById('measurement-container');
+  const footer = document.getElementById('footer-table');
+  const printStyle = document.getElementById('print-style');
+  const title = sheet && sheet.querySelector('h1.doc-title');
+  const headerTable = sheet && sheet.querySelector('table');
+  if (!sheet || !container || !footer || !printStyle || !title || !headerTable) return;
+
+  // 1. Reset previous labels and breaks
+  sheet.querySelectorAll('.page-label').forEach(el => el.remove());
+  container.querySelectorAll('.measure-block').forEach(el => el.classList.remove('page-break'));
+  footer.classList.remove('page-break');
+
+  // 2. Measure with print styles applied at the printable width (synchronous, nothing is painted)
+  const prevMedia = printStyle.media;
+  const prevWidth = sheet.style.width, prevMax = sheet.style.maxWidth;
+  printStyle.media = 'all';
+  sheet.style.width = '198mm';      // A4 210 mm - 2 x 6 mm side margins
+  sheet.style.maxWidth = 'none';
+  sizeReqBoxes('--hp');
+
+  const blocks = Array.from(container.children).filter(el => el.classList.contains('measure-block'));
+  const flow = [headerTable, ...blocks, footer];
+  const top0 = title.getBoundingClientRect().top;
+  const tops = flow.map(el => el.getBoundingClientRect().top);
+  const endY = footer.getBoundingClientRect().bottom;
+  const heights = flow.map((el, i) => (i === 0 ? tops[1] - top0 : (i + 1 < flow.length ? tops[i + 1] : endY) - tops[i]));
+
+  printStyle.media = prevMedia;
+  sheet.style.width = prevWidth;
+  sheet.style.maxWidth = prevMax;
+  sizeReqBoxes('--hs');
+
+  // 3. Simulate pages (A4 height 297 mm - 24 mm margins = 273 mm ≈ 1032 px, minus a safety margin)
+  const CAP = 1005, LABEL_H = 24, SHEET_PAD = 10;
+  let page = 1, y = SHEET_PAD + heights[0];
+  const starts = [];
+  for (let i = 1; i < flow.length; i++) {
+    if (y + heights[i] > CAP && y > LABEL_H) {
+      page++;
+      starts.push({ el: flow[i], page });
+      y = LABEL_H;
+    }
+    y += heights[i];
+  }
+  const total = page;
+
+  // 4. Apply page breaks, page labels and the header page number
+  const sep = currentLang === 'zh' ? ' / ' : ' of ';
+  const word = (dict.pageLabel && dict.pageLabel[currentLang]) || 'Page';
+  starts.forEach(st => {
+    const label = document.createElement('div');
+    label.className = 'page-label page-break';
+    label.textContent = `${word} ${st.page}${sep}${total}`;
+    st.el.parentNode.insertBefore(label, st.el);
+  });
+  const ind = document.getElementById('page-indicator');
+  if (ind) ind.innerText = `1${sep}${total}`;
+}
+window.addEventListener('beforeprint', paginate);
 
 function escapeAttr(str) {
   if (str === null || str === undefined) return '';
@@ -781,6 +1115,7 @@ function collectState() {
     },
     sampleCount,
     blockRowsMap,
+    rowLayoutVersion: 2,
     dict
   };
 }
@@ -819,11 +1154,57 @@ function applyState(state) {
   if (state.blockRowsMap && typeof state.blockRowsMap === 'object') {
     blockRowsMap = state.blockRowsMap;
   }
+
+  // One-time migration for older JSON reports: fill missing rows from the
+  // first block so every block starts with the same row structure. Once
+  // exported with rowLayoutVersion 2, later independent deletions are kept.
+  if ((Number(state.rowLayoutVersion) || 0) < 2) {
+    const templateRows = ensureBlockRows(0);
+    const blockCount = Math.ceil(sampleCount / 10);
+    const getRowKey = row => {
+      const uid = String(row.uid || '');
+      if (uid.startsWith('shared-custom-')) return uid;
+      const match = uid.match(/^b\d+-(thread|length|width|brinell|pullout)-/);
+      return match ? `standard-${match[1]}` : uid;
+    };
+
+    for (let b = 1; b < blockCount; b++) {
+      const rows = ensureBlockRows(b);
+      const existingKeys = new Set(rows.map(getRowKey));
+      templateRows.forEach((templateRow, index) => {
+        const key = getRowKey(templateRow);
+        if (existingKeys.has(key)) return;
+
+        const copy = {
+          ...templateRow,
+          uid: String(templateRow.uid || '').replace(/^b0-/, `b${b}-`),
+          values: new Array(10).fill(''),
+          mergedSpec: false
+        };
+        let insertAt = rows.length;
+        for (let p = index - 1; p >= 0; p--) {
+          const previousKey = getRowKey(templateRows[p]);
+          const previousIndex = rows.findIndex(r => getRowKey(r) === previousKey);
+          if (previousIndex >= 0) {
+            insertAt = previousIndex + 1;
+            break;
+          }
+        }
+        rows.splice(insertAt, 0, copy);
+        existingKeys.add(key);
+      });
+    }
+  }
+
   if (state.dict) {
     dict = state.dict;
     if (!dict.other) dict.other = { en: "Other", zh: "其他" };
     localStorage.setItem('qc_ca102_dict', JSON.stringify(dict));
   }
+  // 旧资料档的拉力测试：Min. 与 Nom. 相同时不再显示
+  Object.values(blockRowsMap).flat().forEach(r => {
+    if (/kN\s*$/i.test(r.nom || '') && parseFloat(r.min) === parseFloat(r.nom)) r.min = '';
+  });
   renderMeasurements();
   setLang(currentLang);
 }
@@ -860,8 +1241,325 @@ function uploadJson(event) {
   reader.readAsText(file);
 }
 
+// Excel-style keyboard navigation for measurement cells
+document.getElementById('measurement-container').addEventListener('keydown', function(e) {
+  const current = e.target;
+  if (!current.classList || !current.classList.contains('sample-input')) return;
+
+  const allCells = Array.from(this.querySelectorAll('.sample-input'));
+  const focusCell = (cell) => {
+    if (!cell) return;
+    cell.focus();
+    cell.select();
+  };
+
+  if (e.key === 'Tab') {
+    const index = allCells.indexOf(current);
+    const next = allCells[index + (e.shiftKey ? -1 : 1)];
+    if (next) {
+      e.preventDefault();
+      focusCell(next);
+    }
+    return;
+  }
+
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const rows = Array.from(this.querySelectorAll('tr')).filter(tr => tr.querySelector('.sample-input'));
+    const row = current.closest('tr');
+    const rowIndex = rows.indexOf(row);
+    const col = current.getAttribute('data-col');
+    const nextRow = rows[rowIndex + 1];
+    focusCell(nextRow && nextRow.querySelector('.sample-input[data-col="' + col + '"]'));
+    return;
+  }
+
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    const rowCells = Array.from(current.closest('tr').querySelectorAll('.sample-input'));
+    const index = rowCells.indexOf(current);
+    const atBoundary = e.key === 'ArrowLeft'
+      ? current.selectionStart === 0 && current.selectionEnd === 0
+      : current.selectionStart === current.value.length && current.selectionEnd === current.value.length;
+    if (atBoundary) {
+      const next = rowCells[index + (e.key === 'ArrowLeft' ? -1 : 1)];
+      if (next) {
+        e.preventDefault();
+        focusCell(next);
+      }
+    }
+  }
+});
+
+// Visual (100%) quantity follows Order quantity automatically (can still be edited afterwards)
+function syncVisualQty() {
+  document.getElementById('field-visualQty').value = document.getElementById('field-orderQty').value;
+}
+
+// Mutually exclusive checkbox groups (click the checked one again to clear it)
+const exclusiveGroups = [
+  ['chk-31b-avail', 'chk-31b-not'],
+  ['chk-21-avail', 'chk-21-not'],
+  ['chk-galv', 'chk-corr-other', 'chk-corr-none'],
+  ['chk-app-yes', 'chk-app-rest', 'chk-app-no']
+];
+exclusiveGroups.forEach(group => {
+  group.forEach(id => {
+    document.getElementById(id).addEventListener('change', function () {
+      if (!this.checked) return;
+      group.forEach(otherId => {
+        if (otherId !== id) document.getElementById(otherId).checked = false;
+      });
+    });
+  });
+});
+
+// ===== Undo / Redo + automatic saving =====
+// Every change (typing, add/delete row, clear all, import ...) becomes a history step.
+// The latest state is also kept in this browser, so an accidental refresh loses nothing.
+var historyReady = false, historyBusy = false;
+var undoStack = [], redoStack = [], lastSnap = null, snapTimer = null;
+var HISTORY_LIMIT = 100;
+var AUTOSAVE_KEY = 'qc_ca102_autosave_v1';
+
+function snapshotString() {
+  const st = collectState();
+  delete st.dict;               // translations are not part of undo
+  return JSON.stringify(st);
+}
+
+function updateHistoryButtons() {
+  const u = document.getElementById('btn-undo'), r = document.getElementById('btn-redo');
+  if (u) u.disabled = undoStack.length === 0;
+  if (r) r.disabled = redoStack.length === 0;
+}
+
+function saveAutosave(str) {
+  try { localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ t: Date.now(), s: str })); } catch (e) {}
+}
+
+function commitSnapshot() {
+  if (!historyReady || historyBusy) return;
+  clearTimeout(snapTimer); snapTimer = null;
+  const cur = snapshotString();
+  if (cur === lastSnap) return;
+  if (lastSnap !== null) {
+    undoStack.push(lastSnap);
+    if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
+    redoStack = [];
+  }
+  lastSnap = cur;
+  saveAutosave(cur);
+  updateHistoryButtons();
+}
+
+function scheduleSnapshot() {
+  if (!historyReady || historyBusy) return;
+  clearTimeout(snapTimer);
+  snapTimer = setTimeout(commitSnapshot, 400);
+}
+
+function restoreSnapshot(str) {
+  historyBusy = true;
+  try { applyState(JSON.parse(str)); } finally { historyBusy = false; }
+  lastSnap = snapshotString();
+  saveAutosave(lastSnap);
+  updateHistoryButtons();
+}
+
+// A value is stored when its box loses focus; make sure a box still being edited is included.
+function flushActiveField() {
+  const a = document.activeElement;
+  if (a && a.closest && a.closest('#measurement-container') && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) {
+    a.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+}
+
+function undoAction() {
+  flushActiveField();
+  commitSnapshot();                       // capture anything typed in the last moment
+  if (!undoStack.length) return;
+  redoStack.push(lastSnap);
+  restoreSnapshot(undoStack.pop());
+}
+
+function redoAction() {
+  flushActiveField();
+  commitSnapshot();
+  if (!redoStack.length) return;
+  undoStack.push(lastSnap);
+  restoreSnapshot(redoStack.pop());
+}
+
+document.addEventListener('input', scheduleSnapshot);
+document.addEventListener('change', scheduleSnapshot);
+window.addEventListener('beforeunload', () => { flushActiveField(); commitSnapshot(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { flushActiveField(); commitSnapshot(); } });
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  if (e.target && e.target.closest && e.target.closest('.modal-backdrop')) return;   // keep normal undo inside dialogs
+  const k = String(e.key).toLowerCase();
+  if (k === 'z' && !e.shiftKey) { e.preventDefault(); undoAction(); }
+  else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redoAction(); }
+});
+
+function showRestoreBanner(ts) {
+  const bar = document.createElement('div');
+  bar.id = 'restore-banner'; bar.className = 'no-print';
+  const d = ts ? new Date(ts) : null;
+  const when = d ? `（${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}）` : '';
+  bar.innerHTML = `<span>✔ 已自動還原你上次編輯的內容${when}。如果要回到空白，可按「↶ 復原」。</span>`
+    + '<button class="btn" type="button" id="restore-dismiss">知道了</button>';
+  bar.style.display = 'flex';
+  document.body.insertBefore(bar, document.body.firstChild);
+  document.getElementById('restore-dismiss').onclick = () => bar.remove();
+}
+
+// ===== 零件清單：零件編號選單與對應技术要求 [中文, 英文, 公称值, 最小值, 最大值] =====
+const PARTS = [
+{"no": "15 F 3174 0720", "model": "WN-55D3174", "rows": [["螺母内径", "Thread Diameter", "", "15.05", "15.35"], ["高度", "Length", "", "58", "60"], ["套筒直径", "Bunch Diameter", "", "25.8", "26"], ["底板长度", "Length of Plate", "", "79", "81"], ["底板宽度", "Width of Plate", "", "54", "56"], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "", ""]]},
+{"no": "15 F 3075 0720", "model": "WN-55D3075", "rows": [["螺母内径", "Thread Diameter", "", "15.05", "15.35"], ["高度", "Length", "", "58", "62"], ["套筒直径", "Bunch Diameter", "", "22.7", "24.7"], ["底板长度", "Length of Plate", "", "99", "101"], ["底板宽度", "Width of Plate", "", "69", "71"], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "", ""]]},
+{"no": "15 F 3074 0720", "model": "WN-55D3074", "rows": [["内孔", "Thread Diameter", "", "15.1", "15.3"], ["高度", "Length", "", "59", "60"], ["套筒直径", "Bunch Diameter", "", "25.8", "26.2"], ["底板长度", "Length of Plate", "", "99.5", "100.5"], ["底板宽度", "Width of Plate", "", "69", "71"], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "", ""], ["搭配 PE 缩径接头", "Fitting with PE-Reduction Piece", "OK", "", ""]]},
+{"no": "15 F 2128 0720", "model": "CA-102 W/PE Sleeve", "rows": [["螺牙内径", "Thread Diameter", "", "15.2", "15.6"], ["总长", "Length", "", "104.8", "105.8"], ["组装后宽度", "Width after assembly", "", "31.7", "32.1"], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "", ""]]},
+{"no": "15 F 2072/70 0720", "model": "WN-703", "rows": [["高度", "Length", "", "52.5", "53.5"], ["六方", "SW", "", "25.2", "26"], ["底径", "Plate", "", "69.5", "70.5"], ["内孔", "Thread Diameter", "", "15.1", "15.3"], ["敲击测试", "Hammer Test", "OK", "", ""], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "", ""]]},
+{"no": "15 F 2072/130 0720", "model": "WN-94D/130", "rows": [["高度", "Length", "", "52.5", "53.5"], ["六方", "SW", "", "26.2", "27"], ["圆盘", "Plate", "", "129.5", "130.5"], ["内孔", "Thread Diameter", "", "15.1", "15.3"], ["敲击测试", "Hammer Test", "OK", "", ""], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "", ""]]},
+{"no": "15 F 2072/110 0720", "model": "WN-94D/110", "rows": [["内孔", "Thread Diameter", "", "15.1", "15.3"], ["长度", "Length", "", "52.5", "53.5"], ["六方", "SW", "", "26.2", "27"], ["圆盘", "Plate", "", "109.5", "111"], ["敲击测试", "Hammer Test", "OK", "", ""], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "", ""]]},
+{"no": "15 F 2072/100 0720", "model": "WN-94D/100", "rows": [["内孔", "Thread Diameter", "", "15.1", "15.3"], ["高度", "Length", "", "52.5", "53.5"], ["六方", "SW", "", "26.2", "27"], ["圆盘", "Plate", "", "99.5", "100.5"], ["敲击测试", "Hammer Test", "OK", "", ""], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "", ""]]},
+{"no": "15 F 2072/90 0720", "model": "WN-94D/90", "rows": [["高度", "Length", "", "52.5", "53.5"], ["六方", "SW", "", "26.2", "27"], ["圆盘", "Plate", "", "89.5", "90.5"], ["内孔", "Thread Diameter", "", "15.1", "15.3"], ["敲击测试", "Hammer Test", "OK", "", ""], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "", ""]]},
+{"no": "15 F 3093 0720", "model": "WS-68D", "rows": [["内孔", "Thread Diameter", "", "15.05", "15.35"], ["总长", "L Length", "", "111", "113"], ["六方", "SW Hex. Size", "", "28.5", "30"], ["牙扣深", "L1 Length", "", "51", "52"], ["套筒长", "L2 Length", "", "14.5", "15.5"], ["圆盘", "D diameter", "", "64.5", "65.5"], ["套筒直径", "D1 diameter", "", "25.8", "26.4"], ["防水", "Waterproof up to 7 kg/cm2", "OK", "", ""], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "", ""]]},
+{"no": "20 F 3074 0720", "model": "WS-68H", "rows": [["总长", "L Length", "", "80.5", "81.5"], ["六方", "SW Hex. Size", "", "38.5", "39.5"], ["内孔尺寸", "Thread Diameter", "", "20.05", "20.35"], ["牙扣深", "L1 Length", "", "70", "71"], ["套筒长", "L2 Length", "", "18.5", "19.5"], ["圆盘径", "D diameter", "", "89.5", "90.5"], ["套筒", "D1 diameter", "", "31", "31.7"], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "345kN", "", ""]]},
+{"no": "20 F 2072/130 0720", "model": "WN-96D/130", "rows": [["螺母内径", "Thread Diameter", "", "20.05", "20.35"], ["高度", "Height", "", "69", "71"], ["六方", "SW", "", "35", "36"], ["圆盘直径", "Plate", "", "130", "132"], ["敲击测试", "Hammer Test", "OK", "", ""], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "", ""]]},
+{"no": "20 F 3093 0720", "model": "WS-68B-1", "rows": [["内孔", "Inner Diameter", "", "20.05", "20.35"], ["六方", "SW Hex. Size", "", "39.5", "40.5"], ["总长", "L Length", "", "139.5", "140.5"], ["牙扣深", "L1 Length", "", "65", "66"], ["套筒长", "L2 Length", "", "14.5", "15.5"], ["圆盘径", "D diameter", "", "89.5", "90.5"], ["套筒", "D1 diameter", "", "31.5", "32.5"], ["防水", "Waterproof up to 7 kg/cm2", "OK", "", ""], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "345kN", "", ""]]},
+{"no": "15 F 2071 0720", "model": "WN-92D", "rows": [["高度", "Height", "", "54.5", "55.5"], ["宽度", "Width", "", "85.5", "86.5"], ["底径", "Bottom", "", "36", "36.5"], ["六方", "SW", "", "26.4", "27"], ["内孔", "Thread Diameter", "", "15.1", "15.3"], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "", ""]]},
+{"no": "15 F 2002/50/G 0720", "model": "CN-90 L:50mm", "rows": [["高度", "Height", "", "49", "51"], ["六方", "Hex.", "", "29.2", "30"], ["内孔", "Thread Diameter", "", "15.1", "15.3"], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "", ""]]},
+{"no": "15 F 3005/G 0720", "model": "CN-90 L:105mm", "rows": [["高度", "Height", "", "104", "106"], ["六方", "Hex.", "", "29.2", "30"], ["内孔", "Thread Diameter", "", "15.1", "15.3"], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "", ""]]},
+{"no": "16 T 3603", "model": "", "rows": [["长度", "Height", "", "88", "92"], ["螺母内径", "Thread Diameter", "", "16", "16.3"]]},
+{"no": "12 T 2277", "model": "", "rows": [["长度", "Height", "", "98", "102"], ["螺母内径", "Thread Diameter", "", "12", "12.3"], ["六方", "Hex.", "", "21", "22"]]},
+{"no": "16 T 2277", "model": "", "rows": [["长度", "Height", "", "116", "120"], ["螺母内径", "Thread Diameter", "", "16", "16.3"], ["六方", "Hex.", "", "29", "30"]]},
+{"no": "28 T 2277", "model": "", "rows": [["长度", "Height", "", "199", "201"], ["螺母内径", "Thread Diameter", "", "27.7", "28.1"], ["六方", "Hex.", "", "45", "46"]]},
+{"no": "12 T 2278", "model": "", "rows": [["长度", "Height", "", "76", "80"], ["螺母内径", "Thread Diameter", "", "11.8", "12.2"]]},
+{"no": "16 T 2278", "model": "", "rows": [["长度", "Height", "", "94", "98"], ["螺母内径", "Thread Diameter", "", "16", "16.3"]]},
+{"no": "16 T 3074", "model": "", "rows": [["螺母内径", "Thread Diameter", "", "16", "16.3"], ["高度", "Height", "", "60", "61"]]},
+{"no": "16 T 2004", "model": "", "rows": [["长度", "Height", "", "48.5", "51.5"], ["螺母内径", "Thread Diameter", "", "16", "16.3"], ["六方", "Hex.", "", "31", "32"]]}
+];
+const TERMS = {"螺母内径": "Thread Diameter", "高度": "Length", "套筒直径": "Bunch Diameter", "底板长度": "Length of Plate", "底板宽度": "Width of Plate", "硬度": "Brinell Hardness", "拉力测试": "Pull Out Test", "内孔": "Thread Diameter", "搭配 PE 缩径接头": "Fitting with PE-Reduction Piece", "螺牙内径": "Thread Diameter", "总长": "Length", "组装后宽度": "Width after assembly", "六方": "SW", "底径": "Plate", "敲击测试": "Hammer Test", "圆盘": "Plate", "长度": "Length", "牙扣深": "L1 Length", "套筒长": "L2 Length", "防水": "Waterproof up to 7 kg/cm2", "内孔尺寸": "Thread Diameter", "圆盘径": "D diameter", "套筒": "D1 diameter", "圆盘直径": "Plate", "宽度": "Width"};
+
+const partInput = document.getElementById('field-partNo');
+const partSelect = document.createElement('select');
+partSelect.className = 'no-print';
+partSelect.style.cssText = 'display:block;margin:4px auto 0;max-width:100%;';
+partSelect.add(new Option('-- 请选择零件编号 --', ''));
+PARTS.forEach(p => partSelect.add(new Option(p.model ? p.no + '（' + p.model + '）' : p.no, p.no)));
+partSelect.add(new Option('其他（手动输入）', 'other'));
+partInput.parentNode.appendChild(partSelect);
+let lastPart = '';
+
+function syncPartSelect() {
+  const norm = t => String(t).replace(/\s+/g, '').toUpperCase();
+  const hit = PARTS.find(p => norm(p.no) === norm(partInput.value));
+  if (hit) partInput.value = hit.no;
+  const v = partInput.value.trim();
+  const found = !!hit;
+  partSelect.value = found ? v : (v ? 'other' : '');
+  partInput.readOnly = found;
+  lastPart = partSelect.value;
+}
+
+const originalDefaultRows = createDefaultRowsForBlock;
+createDefaultRowsForBlock = function (blockIndex) {
+  const first = blockRowsMap[0];
+  if (blockIndex > 0 && first && first.some(r => String(r.uid).startsWith('shared-custom-p'))) {
+    return first.map(r => ({ ...r, values: new Array(10).fill('') }));
+  }
+  return originalDefaultRows(blockIndex);
+};
+
+partSelect.addEventListener('change', () => {
+  const choice = partSelect.value;
+  const part = PARTS.find(p => p.no === choice);
+  if (!part) {
+    partInput.readOnly = false;
+    if (choice === 'other') { partInput.value = ''; partInput.focus(); }
+    else partSelect.value = lastPart;
+    syncPartSelect();
+    if (choice === 'other') partSelect.value = lastPart = 'other';
+    return;
+  }
+  flushActiveField();
+  // 目前的技术要求与所选零件相同时，只补上零件编号，保留测量数值
+  const cur = blockRowsMap[0] || [];
+  if (cur.length === part.rows.length && part.rows.every(([zh, en, nom, min, max], i) =>
+      cur[i].zh === zh && String(cur[i].min) === min && String(cur[i].max) === max)) {
+    commitSnapshot();
+    partInput.value = part.no;
+    syncPartSelect();
+    commitSnapshot();
+    return;
+  }
+  const hasData = Object.values(blockRowsMap).flat()
+    .some(r => (r.values || []).some(v => String(v || '').trim() !== ''));
+  if (hasData && !confirm('切换零件会清除已填写的测量数值，确定吗？')) {
+    partSelect.value = lastPart;
+    return;
+  }
+  commitSnapshot();
+  partInput.value = part.no;
+  blockRowsMap = {};
+  const blocks = Math.ceil(sampleCount / 10);
+  const id = PARTS.indexOf(part);
+  for (let b = 0; b < blocks; b++) {
+    const count = Math.max(0, Math.min(10, sampleCount - b * 10));
+    blockRowsMap[b] = part.rows.map(([zh, en, nom, min, max], i) => ({
+      uid: 'shared-custom-p' + id + '-' + i,
+      zh, en, nom, min, max, mergedSpec: false, values: new Array(count).fill('')
+    }));
+  }
+  syncPartSelect();
+  renderMeasurements();
+  commitSnapshot();
+});
+partInput.addEventListener('change', syncPartSelect);
+
+const originalApplyState = applyState;
+applyState = function (state) {
+  originalApplyState(state);
+  syncPartSelect();
+};
+
 // Init
 renderMeasurements();
+syncPartSelect();
+(function initHistory() {
+  const blank = snapshotString();
+  let restoredAt = null;
+  try {
+    const o = JSON.parse(localStorage.getItem(AUTOSAVE_KEY) || 'null');
+    if (o && o.s && o.s !== blank) {
+      historyBusy = true;
+      try { applyState(JSON.parse(o.s)); } finally { historyBusy = false; }
+      restoredAt = o.t || true;
+    }
+  } catch (e) { historyBusy = false; }
+  lastSnap = snapshotString();
+  undoStack = restoredAt ? [blank] : [];
+  redoStack = [];
+  historyReady = true;
+  updateHistoryButtons();
+  if (restoredAt) showRestoreBanner(restoredAt === true ? null : restoredAt);
+})();
+
+// ===== 技术要求 中英對照表：依照下面格式新增，每行結尾加逗號 =====
+const originalUpdateRowName = updateRowName;
+updateRowName = function (blockIndex, rowIndex, val) {
+  originalUpdateRowName(blockIndex, rowIndex, val);
+  const row = ensureBlockRows(blockIndex)[rowIndex];
+  if (currentLang !== 'zh' || !row) return;
+  if (!String(row.uid).startsWith('shared-custom-')) return;
+  const en = TERMS[val.trim()];
+  if (!en) return;
+  Object.values(blockRowsMap).flat()
+    .filter(r => r.uid === row.uid)
+    .forEach(r => { r.en = en; });
+};
 </script>
 </body>
 </html>
