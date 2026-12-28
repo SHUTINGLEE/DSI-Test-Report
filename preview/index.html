@@ -1427,6 +1427,24 @@ renderMeasurements();
   updateHistoryButtons();
   if (restoredAt) showRestoreBanner(restoredAt === true ? null : restoredAt);
 })();
+
+// ===== 技术要求 中英對照表：依照下面格式新增，每行結尾加逗號 =====
+const TERMS = {
+  '硬度': 'Hardness',
+  '镀锌层厚度': 'Zinc coating thickness'
+};
+const originalUpdateRowName = updateRowName;
+updateRowName = function (blockIndex, rowIndex, val) {
+  originalUpdateRowName(blockIndex, rowIndex, val);
+  const row = ensureBlockRows(blockIndex)[rowIndex];
+  if (currentLang !== 'zh' || !row) return;
+  if (!String(row.uid).startsWith('shared-custom-')) return;
+  const en = TERMS[val.trim()];
+  if (!en) return;
+  Object.values(blockRowsMap).flat()
+    .filter(r => r.uid === row.uid)
+    .forEach(r => { r.en = en; });
+};
 </script>
 </body>
 </html>
