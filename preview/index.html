@@ -237,7 +237,7 @@
     <tr>
       <td style="width: 24%;"></td>
       <td style="width: 34%;" class="text-center bold" style="font-size:15px;" data-i18n="inspectionSheet">Inspection Sheet</td>
-      <td style="width: 28%;" class="text-center bold"><span data-i18n="partNoLabel">Part No.</span> <input type="text" id="field-partNo" value="15 F 2128 0720" class="inline-input bold"></td>
+      <td style="width: 28%;" class="text-center bold"><span data-i18n="partNoLabel">Part No.</span> <input type="text" id="field-partNo" value="" class="inline-input bold"></td>
       <td style="width: 14%;" class="text-center bold"><span data-i18n="pageLabel">Page</span><br><span id="page-indicator">1 of 2</span></td>
     </tr>
     <tr>
@@ -1407,8 +1407,99 @@ function showRestoreBanner(ts) {
   document.getElementById('restore-dismiss').onclick = () => bar.remove();
 }
 
+// ===== 零件清單：零件編號選單與對應技术要求 [中文, 英文, 公称值, 最小值, 最大值] =====
+const PARTS = [
+{"no": "15 F 3174 0720", "model": "WN-55D3174", "rows": [["螺母内径", "Thread Diameter", "", "15.05", "15.35"], ["高度", "Length", "", "58", "60"], ["套筒直径", "Bunch Diameter", "", "25.8", "26"], ["底板长度", "Length of Plate", "", "79", "81"], ["底板宽度", "Width of Plate", "", "54", "56"], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "190", ""]]},
+{"no": "15 F 3075 0720", "model": "WN-55D3075", "rows": [["螺母内径", "Thread Diameter", "", "15.05", "15.35"], ["高度", "Length", "", "58", "62"], ["套筒直径", "Bunch Diameter", "", "22.7", "24.7"], ["底板长度", "Length of Plate", "", "99", "101"], ["底板宽度", "Width of Plate", "", "69", "71"], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "190", ""]]},
+{"no": "15 F 3074 0720", "model": "WN-55D3074", "rows": [["内孔", "Thread Diameter", "", "15.1", "15.3"], ["高度", "Length", "", "59", "60"], ["套筒直径", "Bunch Diameter", "", "25.8", "26.2"], ["底板长度", "Length of Plate", "", "99.5", "100.5"], ["底板宽度", "Width of Plate", "", "69", "71"], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "190", ""], ["搭配 PE 缩径接头", "Fitting with PE-Reduction Piece", "OK", "", ""]]},
+{"no": "15 F 2128 0720", "model": "CA-102 W/PE Sleeve", "rows": [["螺牙内径", "Thread Diameter", "", "15.2", "15.6"], ["总长", "Length", "", "104.8", "105.8"], ["组装后宽度", "Width after assembly", "", "31.7", "32.1"], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "190", ""]]},
+{"no": "15 F 2072/70 0720", "model": "WN-703", "rows": [["高度", "Length", "", "52.5", "53.5"], ["六方", "SW", "", "25.2", "26"], ["底径", "Plate", "", "69.5", "70.5"], ["内孔", "Thread Diameter", "", "15.1", "15.3"], ["敲击测试", "Hammer Test", "OK", "", ""], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "190", ""]]},
+{"no": "15 F 2072/130 0720", "model": "WN-94D/130", "rows": [["高度", "Length", "", "52.5", "53.5"], ["六方", "SW", "", "26.2", "27"], ["圆盘", "Plate", "", "129.5", "130.5"], ["内孔", "Thread Diameter", "", "15.1", "15.3"], ["敲击测试", "Hammer Test", "OK", "", ""], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "190", ""]]},
+{"no": "15 F 2072/110 0720", "model": "WN-94D/110", "rows": [["内孔", "Thread Diameter", "", "15.1", "15.3"], ["长度", "Length", "", "52.5", "53.5"], ["六方", "SW", "", "26.2", "27"], ["圆盘", "Plate", "", "109.5", "111"], ["敲击测试", "Hammer Test", "OK", "", ""], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "190", ""]]},
+{"no": "15 F 2072/100 0720", "model": "WN-94D/100", "rows": [["内孔", "Thread Diameter", "", "15.1", "15.3"], ["高度", "Length", "", "52.5", "53.5"], ["六方", "SW", "", "26.2", "27"], ["圆盘", "Plate", "", "99.5", "100.5"], ["敲击测试", "Hammer Test", "OK", "", ""], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "190", ""]]},
+{"no": "15 F 2072/90 0720", "model": "WN-94D/90", "rows": [["高度", "Length", "", "52.5", "53.5"], ["六方", "SW", "", "26.2", "27"], ["圆盘", "Plate", "", "89.5", "90.5"], ["内孔", "Thread Diameter", "", "15.1", "15.3"], ["敲击测试", "Hammer Test", "OK", "", ""], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "190", ""]]},
+{"no": "15 F 3093 0720", "model": "WS-68D", "rows": [["内孔", "Thread Diameter", "", "15.05", "15.35"], ["总长", "L Length", "", "111", "113"], ["六方", "SW Hex. Size", "", "28.5", "30"], ["牙扣深", "L1 Length", "", "51", "52"], ["套筒长", "L2 Length", "", "14.5", "15.5"], ["圆盘", "D diameter", "", "64.5", "65.5"], ["套筒直径", "D1 diameter", "", "25.8", "26.4"], ["防水", "Waterproof up to 7 kg/cm2", "OK", "", ""], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "190", ""]]},
+{"no": "20 F 3074 0720", "model": "WS-68H", "rows": [["总长", "L Length", "", "80.5", "81.5"], ["六方", "SW Hex. Size", "", "38.5", "39.5"], ["内孔尺寸", "Thread Diameter", "", "20.05", "20.35"], ["牙扣深", "L1 Length", "", "70", "71"], ["套筒长", "L2 Length", "", "18.5", "19.5"], ["圆盘径", "D diameter", "", "89.5", "90.5"], ["套筒", "D1 diameter", "", "31", "31.7"], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "345kN", "345", ""]]},
+{"no": "20 F 2072/130 0720", "model": "WN-96D/130", "rows": [["螺母内径", "Thread Diameter", "", "20.05", "20.35"], ["高度", "Height", "", "69", "71"], ["六方", "SW", "", "35", "36"], ["圆盘直径", "Plate", "", "130", "132"], ["敲击测试", "Hammer Test", "OK", "", ""], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "190", ""]]},
+{"no": "20 F 3093 0720", "model": "WS-68B-1", "rows": [["内孔", "Inner Diameter", "", "20.05", "20.35"], ["六方", "SW Hex. Size", "", "39.5", "40.5"], ["总长", "L Length", "", "139.5", "140.5"], ["牙扣深", "L1 Length", "", "65", "66"], ["套筒长", "L2 Length", "", "14.5", "15.5"], ["圆盘径", "D diameter", "", "89.5", "90.5"], ["套筒", "D1 diameter", "", "31.5", "32.5"], ["防水", "Waterproof up to 7 kg/cm2", "OK", "", ""], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "345kN", "345", ""]]},
+{"no": "15 F 2071 0720", "model": "WN-92D", "rows": [["高度", "Height", "", "54.5", "55.5"], ["宽度", "Width", "", "85.5", "86.5"], ["底径", "Bottom", "", "36", "36.5"], ["六方", "SW", "", "26.4", "27"], ["内孔", "Thread Diameter", "", "15.1", "15.3"], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "190", ""]]},
+{"no": "15 F 2002/50/G 0720", "model": "CN-90 L:50mm", "rows": [["高度", "Height", "", "49", "51"], ["六方", "Hex.", "", "29.2", "30"], ["内孔", "Thread Diameter", "", "15.1", "15.3"], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "190", ""]]},
+{"no": "15 F 3005/G 0720", "model": "CN-90 L:105mm", "rows": [["高度", "Height", "", "104", "106"], ["六方", "Hex.", "", "29.2", "30"], ["内孔", "Thread Diameter", "", "15.1", "15.3"], ["硬度", "Brinell Hardness", "", "180", "210"], ["拉力测试", "Pull Out Test", "190kN", "190", ""]]}
+];
+const TERMS = {"螺母内径": "Thread Diameter", "高度": "Length", "套筒直径": "Bunch Diameter", "底板长度": "Length of Plate", "底板宽度": "Width of Plate", "硬度": "Brinell Hardness", "拉力测试": "Pull Out Test", "内孔": "Thread Diameter", "搭配 PE 缩径接头": "Fitting with PE-Reduction Piece", "螺牙内径": "Thread Diameter", "总长": "Length", "组装后宽度": "Width after assembly", "六方": "SW", "底径": "Plate", "敲击测试": "Hammer Test", "圆盘": "Plate", "长度": "Length", "牙扣深": "L1 Length", "套筒长": "L2 Length", "防水": "Waterproof up to 7 kg/cm2", "内孔尺寸": "Thread Diameter", "圆盘径": "D diameter", "套筒": "D1 diameter", "圆盘直径": "Plate", "宽度": "Width"};
+
+const partInput = document.getElementById('field-partNo');
+const partSelect = document.createElement('select');
+partSelect.className = 'no-print';
+partSelect.style.cssText = 'display:block;margin:4px auto 0;max-width:100%;';
+partSelect.add(new Option('-- 请选择零件编号 --', ''));
+PARTS.forEach(p => partSelect.add(new Option(p.no + '（' + p.model + '）', p.no)));
+partSelect.add(new Option('其他（手动输入）', 'other'));
+partInput.parentNode.appendChild(partSelect);
+let lastPart = '';
+
+function syncPartSelect() {
+  const v = partInput.value.trim();
+  const found = PARTS.some(p => p.no === v);
+  partSelect.value = found ? v : (v ? 'other' : '');
+  partInput.readOnly = found;
+  lastPart = partSelect.value;
+}
+
+const originalDefaultRows = createDefaultRowsForBlock;
+createDefaultRowsForBlock = function (blockIndex) {
+  const first = blockRowsMap[0];
+  if (blockIndex > 0 && first && first.some(r => String(r.uid).startsWith('shared-custom-p'))) {
+    return first.map(r => ({ ...r, values: new Array(10).fill('') }));
+  }
+  return originalDefaultRows(blockIndex);
+};
+
+partSelect.addEventListener('change', () => {
+  const choice = partSelect.value;
+  const part = PARTS.find(p => p.no === choice);
+  if (!part) {
+    partInput.readOnly = false;
+    if (choice === 'other') { partInput.value = ''; partInput.focus(); }
+    else partSelect.value = lastPart;
+    syncPartSelect();
+    if (choice === 'other') partSelect.value = lastPart = 'other';
+    return;
+  }
+  flushActiveField();
+  const hasData = Object.values(blockRowsMap).flat()
+    .some(r => (r.values || []).some(v => String(v || '').trim() !== ''));
+  if (hasData && !confirm('切换零件会清除已填写的测量数值，确定吗？')) {
+    partSelect.value = lastPart;
+    return;
+  }
+  commitSnapshot();
+  partInput.value = part.no;
+  blockRowsMap = {};
+  const blocks = Math.ceil(sampleCount / 10);
+  const id = PARTS.indexOf(part);
+  for (let b = 0; b < blocks; b++) {
+    const count = Math.max(0, Math.min(10, sampleCount - b * 10));
+    blockRowsMap[b] = part.rows.map(([zh, en, nom, min, max], i) => ({
+      uid: 'shared-custom-p' + id + '-' + i,
+      zh, en, nom, min, max, mergedSpec: false, values: new Array(count).fill('')
+    }));
+  }
+  syncPartSelect();
+  renderMeasurements();
+  commitSnapshot();
+});
+partInput.addEventListener('change', syncPartSelect);
+
+const originalApplyState = applyState;
+applyState = function (state) {
+  originalApplyState(state);
+  syncPartSelect();
+};
+
 // Init
 renderMeasurements();
+syncPartSelect();
 (function initHistory() {
   const blank = snapshotString();
   let restoredAt = null;
@@ -1429,10 +1520,6 @@ renderMeasurements();
 })();
 
 // ===== 技术要求 中英對照表：依照下面格式新增，每行結尾加逗號 =====
-const TERMS = {
-  '硬度': 'Hardness',
-  '镀锌层厚度': 'Zinc coating thickness'
-};
 const originalUpdateRowName = updateRowName;
 updateRowName = function (blockIndex, rowIndex, val) {
   originalUpdateRowName(blockIndex, rowIndex, val);
