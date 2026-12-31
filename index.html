@@ -184,7 +184,8 @@
   @page { size: A4; margin: 12mm 6mm; }
     body { background: #fff; padding: 0; }
     .toolbar, .no-print, .row-action-col, .row-action-th, .block-header-bar { display: none !important; }
-    .sheet { box-shadow: none; padding: 10px 0; max-width: 100%; }
+    /* 左右各留 3mm 緩衝，避免最右欄被裁掉 */
+    .sheet { box-shadow: none; box-sizing: border-box; width: 100%; padding: 10px 3mm; max-width: 100%; }
     input[type="text"], input[type="number"], textarea {
       border: none !important; background: transparent !important; padding: 0; color: #000 !important;
     }
